@@ -59,9 +59,12 @@ extension StreamPlayer {
     /// detaches the node while that read is still running. Awaiting the task is what makes
     /// "unloaded" mean nothing is in flight. Bounded by one chunk decode.
     public func unload() async {
-        if isPlaybackArmed {
-            stop()
-        }
+        // Unconditionally, as in `load`: a run `schedule` armed and nobody played is not armed for
+        // playback, and its prefill may still be running. `stop()` moves the generation before the
+        // await below, so that `schedule`, resuming from the prefill, fails its generation check
+        // instead of starting a feed - one this method would drop unawaited, and whose `feedTask`
+        // write would race this method's on another thread.
+        stop()
 
         // Cancel then await, in that order and both: cancellation makes the loop exit at its next
         // check, and the await is what waits for the read it is currently inside. Awaiting a
