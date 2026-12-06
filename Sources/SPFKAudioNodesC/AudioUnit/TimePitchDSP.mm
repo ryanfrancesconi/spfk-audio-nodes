@@ -179,6 +179,23 @@ AUAudioUnitStatus TimePitchDSP::pull(const AudioTimeStamp *timestamp, AUAudioFra
     return noErr;
 }
 
+// The upstream loses what the output skipped, as it would with no node between them: pulled and
+// discarded, since an upstream player does not follow a jump in its sample time. A pending hold
+// pulls 1:1, and a running kernel restarts from the new material.
+AUAudioUnitStatus TimePitchDSP::skipInput(const AudioTimeStamp *timestamp, double outputFrames,
+                                          TimePitchKernelRef kernelRef, bool bypassed,
+                                          AURenderPullInputBlock __unsafe_unretained pullInputBlock) {
+    const bool running = !bypassed && holdSequence.load(std::memory_order_acquire) == releasedHold;
+    const double rate = running ? parameterValues[TimePitchParameterRate].load(std::memory_order_relaxed) : 1;
+    for (auto remaining = int64_t(std::llround(outputFrames * rate)); remaining > 0;) {
+        const auto frames = AUAudioFrameCount(std::min<int64_t>(remaining, inputCapacity));
+        if (const AUAudioUnitStatus status = pull(timestamp, frames, pullInputBlock); status != noErr) return status;
+        remaining -= frames;
+    }
+    if (running) TimePitchKernelReset(kernelRef);
+    return noErr;
+}
+
 AUAudioUnitStatus TimePitchDSP::render(AudioUnitRenderActionFlags *actionFlags, const AudioTimeStamp *timestamp,
                                        AUAudioFrameCount frameCount, AudioBufferList *outputData,
                                        const AURenderEvent *events,
@@ -212,6 +229,12 @@ AUAudioUnitStatus TimePitchDSP::render(AudioUnitRenderActionFlags *actionFlags, 
     if (!hasInputTime) {
         inputSampleTime = timestamp->mSampleTime;
         hasInputTime = true;
+    } else if (const double skipped = timestamp->mSampleTime - publishedOutputTime.load(std::memory_order_relaxed);
+               skipped > 0) {
+        if (const AUAudioUnitStatus status = skipInput(timestamp, skipped, kernelRef, bypassed, pullInputBlock);
+            status != noErr) {
+            return status;
+        }
     }
 
     // Up to a held start, silence with the upstream pulled 1:1 and discarded; from it, a reset kernel.

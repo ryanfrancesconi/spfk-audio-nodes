@@ -44,6 +44,10 @@ struct TimePitchDSP : DSPBase {
     /// released when it falls inside the block.
     std::optional<AUAudioFrameCount> framesHeld(const AudioTimeStamp *timestamp, AUAudioFrameCount frameCount);
 
+    /// Pulls and discards the upstream frames behind output frames the device skipped, as after an overload.
+    AUAudioUnitStatus skipInput(const AudioTimeStamp *timestamp, double outputFrames, TimePitchKernelRef kernelRef,
+                                bool bypassed, AURenderPullInputBlock __unsafe_unretained pullInputBlock);
+
     AUAudioFrameCount maximumFrames = 0;
     AUAudioFrameCount inputCapacity = 0;
     std::vector<std::vector<float>> inputStorage;
