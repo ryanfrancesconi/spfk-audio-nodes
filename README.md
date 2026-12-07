@@ -17,6 +17,16 @@ piece is a node, or a small group of nodes, for the host to attach and connect.
 - Sample-accurate parameter automation (`NodeAutomation`)
 - `EngineRenderer`: offline rendering in manual rendering mode
 
+## Concurrency
+
+Swift 6 language mode with strict concurrency checking. `AudioTrack` is `@MainActor`;
+`EngineRenderer` is an actor, and a cancelled render deletes its partial file and throws
+`CancellationError`. `FilePlayer` and `StreamPlayer` are `@unchecked Sendable` on the condition that
+one context drives a player at a time. `StreamPlayer` decodes in a single feed task ahead of the
+render thread, and loading or `unload()` awaits that task so nothing reads the outgoing source
+afterward. The `Metronome` render block takes only a brief unfair lock and does not allocate, so its
+properties may be set from any thread.
+
 ## Notes
 
 - `StreamPlayer` scheduling is `async`. Starting the node before scheduling completes plays an empty
