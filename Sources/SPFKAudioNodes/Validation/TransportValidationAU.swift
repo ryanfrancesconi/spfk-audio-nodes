@@ -4,6 +4,7 @@ import AudioToolbox
 import AVFoundation
 import SPFKAudioBase
 import SPFKBase
+import Synchronization
 
 /// Point-in-time snapshot of host transport and musical context captured on each render cycle.
 public struct TransportSnapshot: Sendable {
@@ -37,9 +38,10 @@ public final class TransportValidationAU: AUAudioUnit, @unchecked Sendable {
         componentFlagsMask: 0
     )
 
-    /// Most-recent values read from the host blocks. Written on the render thread; read on the main
-    /// thread by the inspector UI. The race is benign - the UI reads stale values at worst.
-    nonisolated(unsafe) public var snapshot = TransportSnapshot()
+    private let latestSnapshot = Mutex(TransportSnapshot())
+
+    /// Most-recent values read from the host blocks, written whole by each render.
+    public var snapshot: TransportSnapshot { latestSnapshot.withLock { $0 } }
 
     private var _inputBusses: AUAudioUnitBusArray!
     private var _outputBusses: AUAudioUnitBusArray!
@@ -106,7 +108,7 @@ public final class TransportValidationAU: AUAudioUnit, @unchecked Sendable {
             snap.cycleStartBeatPosition = cycleStart
             snap.cycleEndBeatPosition = cycleEnd
 
-            self.snapshot = snap
+            self.latestSnapshot.withLock { $0 = snap }
             return noErr
         }
     }
