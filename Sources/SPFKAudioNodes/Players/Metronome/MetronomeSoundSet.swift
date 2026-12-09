@@ -8,7 +8,7 @@ import SPFKBase
 /// Each sound set contains three samples - bar (downbeat accent), beat, and
 /// subdivision - loaded as `AVAudioPCMBuffer` in the standard processing format
 /// (Float32, deinterleaved).
-public struct MetronomeSoundSet: @unchecked Sendable {
+public struct MetronomeSoundSet {
     /// The accented downbeat click (first beat of each measure).
     public let bar: AVAudioPCMBuffer
 
