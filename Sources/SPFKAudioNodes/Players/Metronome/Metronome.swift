@@ -23,17 +23,15 @@ import SPFKBase
 /// metronome.bpm = Bpm(120)!
 /// metronome.play()
 /// ```
-public final class Metronome: @unchecked Sendable {
+public final class Metronome: Sendable {
     /// The source node that generates click audio. Connect this to a mixer.
     public let sourceNode: AVAudioSourceNode
 
     // MARK: - Lock-protected state
 
     /// Shared mutable state accessed from both the render thread and the
-    /// calling thread. Stored in a separate class so the render block can
-    /// capture it without capturing `self`.
-    private final class State: @unchecked Sendable {
-        let lock = OSAllocatedUnfairLock()
+    /// calling thread. The lock is captured by the render block, never `self`.
+    private struct State: Sendable {
         var bpm: Double = 120
         var beatsPerBar: Int = 4
         var subdivisions: Int = 1
@@ -44,22 +42,22 @@ public final class Metronome: @unchecked Sendable {
         var startHostTime: UInt64?
     }
 
-    private let state = State()
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     /// The tempo in beats per minute. A change takes effect from the next render: the position is
     /// kept in samples, so the click grid moves at once rather than at the next beat.
     public var bpm: Bpm? {
-        get { Bpm(state.lock.withLock { state.bpm }) }
+        get { Bpm(state.withLock { $0.bpm }) }
         set {
             guard let newValue else { return }
-            state.lock.withLock { state.bpm = newValue.rawValue }
+            state.withLock { $0.bpm = newValue.rawValue }
         }
     }
 
     /// Number of beats per bar (time signature numerator). Default is 4.
     public var beatsPerBar: Int {
-        get { state.lock.withLock { state.beatsPerBar } }
-        set { state.lock.withLock { state.beatsPerBar = max(1, newValue) } }
+        get { state.withLock { $0.beatsPerBar } }
+        set { state.withLock { $0.beatsPerBar = max(1, newValue) } }
     }
 
     /// Number of subdivisions per beat.
@@ -69,20 +67,20 @@ public final class Metronome: @unchecked Sendable {
     ///
     /// Default is 1.
     public var subdivisions: Int {
-        get { state.lock.withLock { state.subdivisions } }
-        set { state.lock.withLock { state.subdivisions = max(1, newValue) } }
+        get { state.withLock { $0.subdivisions } }
+        set { state.withLock { $0.subdivisions = max(1, newValue) } }
     }
 
     /// Mutes audio output without stopping the metronome.
     /// The sample counter continues advancing so beat position stays in sync.
     public var isMuted: Bool {
-        get { state.lock.withLock { state.isMuted } }
-        set { state.lock.withLock { state.isMuted = newValue } }
+        get { state.withLock { $0.isMuted } }
+        set { state.withLock { $0.isMuted = newValue } }
     }
 
     /// Whether the metronome is currently generating audio.
     public var isPlaying: Bool {
-        state.lock.withLock { state.isPlaying }
+        state.withLock { $0.isPlaying }
     }
 
     // MARK: - Immutable after init
@@ -110,7 +108,7 @@ public final class Metronome: @unchecked Sendable {
         mach_timebase_info(&timebase)
         let framesPerHostTick = sampleRate * Double(timebase.numer) / Double(timebase.denom) / 1e9
 
-        // Capture the state object and sample arrays - not `self`.
+        // Capture the lock and sample arrays - not `self`.
         let state = state
 
         // AVAudioSourceNode calls this render block on the realtime audio thread
@@ -133,7 +131,7 @@ public final class Metronome: @unchecked Sendable {
             // Snapshot all mutable state and advance the sample counter in a single lock
             // acquisition, so the lock is not held during the per-frame loop below and a `play`
             // landing mid-render is never overwritten by this render's advance.
-            let (bpm, beatsPerBar, subdivisions, isMuted, isPlaying, samplePosition, startFrame): (Double, Int, Int, Bool, Bool, Int64, Int64) = state.lock.withLock {
+            let (bpm, beatsPerBar, subdivisions, isMuted, isPlaying, samplePosition, startFrame): (Double, Int, Int, Bool, Bool, Int64, Int64) = state.withLock { state in
                 // A start at a host time: silent until it, or advanced by the frames it has missed.
                 var startFrame: Int64 = 0
                 if state.isPlaying, let startHostTime = state.startHostTime {
@@ -250,7 +248,7 @@ public final class Metronome: @unchecked Sendable {
 
     /// Start generating click audio. Resets the sample counter to zero.
     public func play() {
-        state.lock.withLock {
+        state.withLock { state in
             state.samplePosition = 0
             state.startHostTime = nil
             state.isPlaying = true
@@ -259,7 +257,7 @@ public final class Metronome: @unchecked Sendable {
 
     /// Start generating click audio from a time offset in seconds.
     public func play(time: TimeInterval) {
-        state.lock.withLock {
+        state.withLock { state in
             state.samplePosition = Int64(time * sampleRate)
             state.startHostTime = nil
             state.isPlaying = true
@@ -280,7 +278,7 @@ public final class Metronome: @unchecked Sendable {
     }
 
     private func play(fromBeat beatOffset: Double, startHostTime: UInt64?) {
-        state.lock.withLock {
+        state.withLock { state in
             let samplesPerBeat = sampleRate * 60.0 / state.bpm
             state.samplePosition = Int64(beatOffset * samplesPerBeat)
             state.startHostTime = startHostTime
@@ -290,7 +288,7 @@ public final class Metronome: @unchecked Sendable {
 
     /// Stop generating click audio.
     public func stop() {
-        state.lock.withLock {
+        state.withLock { state in
             state.isPlaying = false
         }
     }
