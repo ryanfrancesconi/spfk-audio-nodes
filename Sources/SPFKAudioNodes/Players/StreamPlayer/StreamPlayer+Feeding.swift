@@ -125,7 +125,7 @@ extension StreamPlayer {
     ///
     /// One task per run, so the source has exactly one consumer - the guarantee a serial queue used
     /// to provide, now held by construction and cancellable with it.
-    private func feed(_ run: Run, signals: AsyncStream<Void>) async {
+    @concurrent private func feed(_ run: Run, signals: AsyncStream<Void>) async {
         var consumptions = signals.makeAsyncIterator()
 
         while Task.isCancelled == false {
@@ -186,7 +186,7 @@ extension StreamPlayer {
     /// The read suspends, and a run superseded across it schedules nothing: its buffer belongs to
     /// a range the node has moved on from.
     @discardableResult
-    func scheduleNextBuffer(_ run: Run) async throws -> Bool {
+    @concurrent func scheduleNextBuffer(_ run: Run) async throws -> Bool {
         guard let format = processingFormat, framesRemaining > 0 else { return false }
 
         let wanted = AVAudioFrameCount(min(framesRemaining, AVAudioFramePosition(Self.chunkFrames)))

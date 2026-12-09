@@ -15,9 +15,9 @@ import SPFKAUHost
 /// Deliberately narrow. It is the surface `TransportPlayer` already used against `FilePlayer` and
 /// not a general player abstraction; anything wider would have to be honored twice.
 /// `Sendable` because scheduling suspends, so a `@MainActor` host holding one as an existential has
-/// to be able to carry it across that suspension. Both conformers already declare
-/// `@unchecked Sendable` on the same terms - access is serial, one context drives a player at a
-/// time - so this states on the protocol what both types had stated separately.
+/// to be able to carry it across that suspension. The async requirements are
+/// `nonisolated(nonsending)`: they run on the caller's actor, so one actor driving a player
+/// serializes every call to it, interleaving only at the suspensions inside `schedule` and `unload`.
 public protocol TransportSourcePlayer: AudioEngineNode, Mixable, Sendable {
     /// What is loaded, for a host that identifies a loaded player by file.
     var url: URL? { get }
@@ -60,7 +60,7 @@ public protocol TransportSourcePlayer: AudioEngineNode, Mixable, Sendable {
     /// over, and a host that calls `schedule` then `play` would otherwise start a node with an
     /// empty queue. Swift lets `FilePlayer`'s synchronous methods satisfy these requirements
     /// unchanged, so the cost of the distinction falls on the type that has it.
-    func schedule(
+    nonisolated(nonsending) func schedule(
         from startingTime: TimeInterval?,
         to endingTime: TimeInterval?,
         when scheduledTime: TimeInterval,
@@ -70,7 +70,7 @@ public protocol TransportSourcePlayer: AudioEngineNode, Mixable, Sendable {
 
     /// Schedules a run starting at an absolute time, which is how a host lines several sources up on
     /// one clock.
-    func schedule(
+    nonisolated(nonsending) func schedule(
         from startingTime: TimeInterval?,
         to endingTime: TimeInterval?,
         audioTime: AVAudioTime,
@@ -108,7 +108,7 @@ public protocol TransportSourcePlayer: AudioEngineNode, Mixable, Sendable {
     /// that may be inside a blocking decode, and only awaiting it ends that read - `stop()` cancels,
     /// which is observed rather than immediate. ``FilePlayer`` has nothing in flight and satisfies
     /// this with its synchronous body unchanged.
-    func unload() async
+    nonisolated(nonsending) func unload() async
 }
 
 // MARK: - Conformances

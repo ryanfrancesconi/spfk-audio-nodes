@@ -17,7 +17,7 @@ extension StreamPlayer {
     ///   - url: what the source is reading, for a caller that identifies a loaded player by file.
     ///   - duration: the source's length. Taken as a parameter because a container states it in its
     ///     header, where the decoded stream only reveals it by being read to the end.
-    public func load(source: some SeekablePCMSource, url: URL, duration: TimeInterval) async throws {
+    nonisolated(nonsending) public func load(source: some SeekablePCMSource, url: URL, duration: TimeInterval) async throws {
         // Unconditionally, not `if isPlaying`: a run armed by `schedule` and never played still has
         // a feed task decoding against the outgoing source, and `stop()` cancels before its own
         // `isPlaying` guard for exactly that reason. Taking the shape FilePlayer uses here left the
@@ -58,12 +58,11 @@ extension StreamPlayer {
     /// hands the source back, reassigns ``processingFormat``/``framesRemaining``/``runAnchor`` and
     /// detaches the node while that read is still running. Awaiting the task is what makes
     /// "unloaded" mean nothing is in flight. Bounded by one chunk decode.
-    public func unload() async {
+    nonisolated(nonsending) public func unload() async {
         // Unconditionally, as in `load`: a run `schedule` armed and nobody played is not armed for
         // playback, and its prefill may still be running. `stop()` moves the generation before the
         // await below, so that `schedule`, resuming from the prefill, fails its generation check
-        // instead of starting a feed - one this method would drop unawaited, and whose `feedTask`
-        // write would race this method's on another thread.
+        // instead of starting a feed - one this method would drop unawaited.
         stop()
 
         // Cancel then await, in that order and both: cancellation makes the loop exit at its next

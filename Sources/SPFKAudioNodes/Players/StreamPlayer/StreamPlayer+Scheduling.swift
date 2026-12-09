@@ -9,7 +9,7 @@ import SPFKBase
 // MARK: - Scheduling
 
 extension StreamPlayer {
-    public func schedule(
+    nonisolated(nonsending) public func schedule(
         from startingTime: TimeInterval? = nil,
         to endingTime: TimeInterval? = nil,
         when scheduledTime: TimeInterval = 0,
@@ -57,7 +57,7 @@ extension StreamPlayer {
     /// `AVAudioPlayerNode.h`) is that calls made *from a completion handler* be serialized against
     /// the rest, which is why every node call here happens on this path or on the single feed task
     /// and never in a callback.
-    public func schedule(
+    nonisolated(nonsending) public func schedule(
         from startingTime: TimeInterval? = nil,
         to endingTime: TimeInterval? = nil,
         audioTime: AVAudioTime,
@@ -118,8 +118,8 @@ extension StreamPlayer {
         // check, or wakes from the finished signal.
         await outgoing?.value
 
-        // A second `schedule` can complete inside this suspension -
-        // `TransportPlayer` is `@MainActor`, which serializes the calls but not across an `await`.
+        // A second `schedule` can complete inside this suspension: the caller's actor serializes
+        // the calls, but not across an `await`.
         // That call has already taken the source; carrying on would seek underneath it, which is the
         // two-consumer bug this wait exists to prevent.
         guard feedState.withLock({ $0.generation }) == generation else {
@@ -168,7 +168,7 @@ extension StreamPlayer {
     /// Seeks to the run's start and queues its first ``prefillBuffers``.
     ///
     /// - Returns: whether frames of the range remain for the feed task.
-    private func seekAndPrefill(_ run: Run, from startFrame: AVAudioFramePosition, frames: AVAudioFramePosition) async throws -> Bool {
+    @concurrent private func seekAndPrefill(_ run: Run, from startFrame: AVAudioFramePosition, frames: AVAudioFramePosition) async throws -> Bool {
         try await run.source.seek(toFrame: startFrame)
 
         framesRemaining = frames

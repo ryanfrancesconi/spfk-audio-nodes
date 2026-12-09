@@ -7,18 +7,16 @@ import SPFKBase
 
 /// An audio player which is associated with a single file.
 ///
-/// `@unchecked Sendable` because `FilePlayer` is used from multiple isolation
-/// contexts: real-time playback via `@MainActor TransportPlayer`, and offline
-/// rendering via the `EngineRenderer` actor (whose `prerender`/`postrender`
-/// closures call `schedule()`, `play()`, and `stop()` synchronously).
-/// In practice access is serial - only one context drives the player at a time.
+/// `@unchecked Sendable` for a host on any one actor: `TransportPlayer` on the main actor, or the
+/// `EngineRenderer` actor offline. Every member is synchronous or `nonisolated(nonsending)`, so
+/// each runs on its caller's actor, and completion handlers touch only ``runState``.
 open class FilePlayer: AudioEngineNodeAU, Mixable, @unchecked Sendable {
     // MARK: - Node
 
     public var avAudioNode: AVAudioNode { playerNode }
 
     /// The underlying player node
-    private(set) var playerNode = AVAudioPlayerNode()
+    let playerNode = AVAudioPlayerNode()
 
     public internal(set) var lastScheduledTime: AVAudioTime?
 
@@ -223,7 +221,7 @@ open class FilePlayer: AudioEngineNodeAU, Mixable, @unchecked Sendable {
 extension FilePlayer: AudioEngineNode {
     public var outputNode: AVAudioNode? { playerNode }
 
-    public func detachNodes() async throws {
+    nonisolated(nonsending) public func detachNodes() async throws {
         unload()
 
         try detachIONodes()

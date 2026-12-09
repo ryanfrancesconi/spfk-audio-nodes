@@ -19,6 +19,10 @@ import SPFKBase
 /// this and would not be behind an `AVAudioSourceNode` render block, where allocation and ARC
 /// traffic are not allowed.
 ///
+/// **Driven from one actor at a time.** The async members are `nonisolated(nonsending)`, so they run
+/// on the caller's actor and the player's state is only touched there; the decode runs on the feed
+/// task, off it, and completion handlers touch only ``feedState``.
+///
 /// Matroska is why this exists: AVFoundation cannot open the container, so `AVAudioFile` throws
 /// `'fmt?'` and ``FilePlayer`` has nothing to schedule.
 open class StreamPlayer: AudioEngineNodeAU, Mixable, @unchecked Sendable {
@@ -26,7 +30,7 @@ open class StreamPlayer: AudioEngineNodeAU, Mixable, @unchecked Sendable {
 
     public var avAudioNode: AVAudioNode { playerNode }
 
-    private(set) var playerNode = AVAudioPlayerNode()
+    let playerNode = AVAudioPlayerNode()
 
     let feedState = OSAllocatedUnfairLock(initialState: FeedState())
 
@@ -157,7 +161,7 @@ open class StreamPlayer: AudioEngineNodeAU, Mixable, @unchecked Sendable {
 extension StreamPlayer: AudioEngineNode {
     public var outputNode: AVAudioNode? { playerNode }
 
-    public func detachNodes() async throws {
+    nonisolated(nonsending) public func detachNodes() async throws {
         await unload()
 
         try detachIONodes()
