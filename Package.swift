@@ -56,7 +56,6 @@ let package = Package(
                 .product(name: "SPFKTesting", package: "spfk-testing"),
             ],
             swiftSettings: [
-                .swiftLanguageMode(.v5),
                 .unsafeFlags(["-strict-concurrency=complete"]),
             ]
         ),
