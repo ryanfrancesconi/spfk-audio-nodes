@@ -29,6 +29,8 @@ public struct TransportSnapshot: Sendable {
 
 /// In-process `AUAudioUnit` that reads `musicalContextBlock` and `transportStateBlock` on every
 /// render cycle. Audio passes through unmodified; the block reads are the only work performed.
+///
+/// `@unchecked Sendable` restated from `AUAudioUnit`; the bus arrays are set only in `init`, and the snapshot is under a `Mutex`.
 public final class TransportValidationAU: AUAudioUnit, @unchecked Sendable {
     public static let componentDescription = AudioComponentDescription(
         componentType: kAudioUnitType_Effect,
