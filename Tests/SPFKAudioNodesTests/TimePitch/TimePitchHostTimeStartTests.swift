@@ -2,6 +2,7 @@
 
 import AVFoundation
 import Foundation
+import os
 import SPFKAudioBase
 import SPFKBase
 import SPFKTesting
@@ -18,12 +19,6 @@ final class TimePitchHostTimeStartTests: TestCaseModel {
         let lock = NSLock()
         var blocks: [(hostTime: UInt64, samples: [Float])] = []
         var playedBackHostTime: UInt64?
-    }
-
-    /// Blocks one render cycle at or after `hostTime`, so the device skips the frames it missed.
-    private final class Stall: @unchecked Sendable {
-        var hostTime = UInt64.max
-        var hasStalled = false
     }
 
     /// The control: the node bypassed and the player started on its own host time, which the
@@ -75,13 +70,18 @@ final class TimePitchHostTimeStartTests: TestCaseModel {
             capture.lock.withLock { capture.blocks.append((time.hostTime, samples)) }
         }
 
+        // Blocks one render cycle at or after `hostTime`, so the device skips the frames it missed.
         // 30 ms is more than two 512-frame cycles at 44.1 kHz.
-        let stall = Stall()
+        let stall = OSAllocatedUnfairLock(initialState: (hostTime: UInt64.max, hasStalled: false))
         let stallToken = engine.mainMixerNode.auAudioUnit.token { flags, timestamp, _, _ in
-            guard flags.contains(.unitRenderAction_PostRender), !stall.hasStalled,
-                  timestamp.pointee.mHostTime >= stall.hostTime else { return }
-            stall.hasStalled = true
-            usleep(30000)
+            guard flags.contains(.unitRenderAction_PostRender) else { return }
+            let hostTime = timestamp.pointee.mHostTime
+            let stalls = stall.withLock { state in
+                guard !state.hasStalled, hostTime >= state.hostTime else { return false }
+                state.hasStalled = true
+                return true
+            }
+            if stalls { usleep(30000) }
         }
 
         try engine.start()
@@ -110,7 +110,10 @@ final class TimePitchHostTimeStartTests: TestCaseModel {
             capture.lock.withLock { capture.playedBackHostTime = now }
         }
         // Between the first click and the second.
-        if overload { stall.hostTime = heardHostTime + AVAudioTime.hostTime(forSeconds: 0.4 / heardRate) }
+        if overload {
+            let stallAt = heardHostTime + AVAudioTime.hostTime(forSeconds: 0.4 / heardRate)
+            stall.withLock { $0.hostTime = stallAt }
+        }
         if held { timePitch.holdStart(untilHostTime: releaseHostTime) }
         player.play(at: AVAudioTime(hostTime: releaseHostTime))
 
@@ -141,7 +144,7 @@ final class TimePitchHostTimeStartTests: TestCaseModel {
         // When the transport's completion fires, against when the pass's last frame is heard. A report.
         let lastHeard = AVAudioTime.seconds(forHostTime: heardHostTime) + Double(passFrames - 1) / sampleRate / heardRate
         let playedBack = capture.lock.withLock { capture.playedBackHostTime }
-        if overload { #expect(stall.hasStalled) }
+        if overload { #expect(stall.withLock { $0.hasStalled }) }
         reportTimePitch(
             "dataPlayedBack \(rate)x, held \(held), bypassed \(bypassed)",
             playedBack.map { String(format: "fired %.1f ms after the last frame was heard", (AVAudioTime.seconds(forHostTime: $0) - lastHeard) * 1000) } ?? "never fired"

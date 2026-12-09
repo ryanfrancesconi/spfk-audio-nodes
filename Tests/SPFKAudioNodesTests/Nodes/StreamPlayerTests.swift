@@ -6,6 +6,7 @@ import os
 import SPFKAudioBase
 import SPFKBase
 import SPFKTesting
+import Synchronization
 import Testing
 
 @testable import SPFKAudioNodes
@@ -17,29 +18,44 @@ import Testing
 /// would only add a way for the test to fail for reasons that are not that. The real decoder is
 /// exercised where it lives, in `spfk-audio-conversion`.
 ///
-/// `@unchecked Sendable` on the terms ``SeekablePCMSource`` asks for, and that the real conformers
-/// take: this holds a read position, so **one consumer may drive it and no more**. The player's feed
-/// task is that consumer; a test reads the counters below only after awaiting it.
-private final class RampSource: @unchecked Sendable, SeekablePCMSource {
+/// Holds a read position, so one consumer may drive it, as ``SeekablePCMSource`` asks. Its state
+/// sits behind a lock because a test polls the counters while the feed task is still reading.
+private final class RampSource: Sendable, SeekablePCMSource {
     let processingFormat: AVAudioFormat
     let totalFrameCount: AVAudioFramePosition
 
-    private(set) var framePosition: AVAudioFramePosition = 0
+    private struct State {
+        var framePosition: AVAudioFramePosition = 0
+        var seekCount = 0
+        var readCount = 0
+        var failsSeek = false
+        var failsReadNumber: Int?
+    }
+
+    private let state = Mutex(State())
+
+    var framePosition: AVAudioFramePosition { state.withLock { $0.framePosition } }
 
     /// How many times ``seek(toFrame:)`` was called, so a test can tell a seek from a rewind that
     /// happened to produce the same samples.
-    private(set) var seekCount = 0
+    var seekCount: Int { state.withLock { $0.seekCount } }
 
     /// How many times ``readNextChunk(into:frameCount:)`` was called. The feed's read-ahead is
     /// counted in *reads*, so this is the quantity the bound is expressed in.
-    private(set) var readCount = 0
+    var readCount: Int { state.withLock { $0.readCount } }
 
     /// Makes ``seek(toFrame:)`` fail, standing in for a container that cannot be repositioned.
-    var failsSeek = false
+    var failsSeek: Bool {
+        get { state.withLock { $0.failsSeek } }
+        set { state.withLock { $0.failsSeek = newValue } }
+    }
 
     /// Makes the `n`th read fail, standing in for a packet that will not decode partway through a
     /// file. Counted from 1, so `prefillBuffers + 1` is the first read the feed task makes.
-    var failsReadNumber: Int?
+    var failsReadNumber: Int? {
+        get { state.withLock { $0.failsReadNumber } }
+        set { state.withLock { $0.failsReadNumber = newValue } }
+    }
 
     init(sampleRate: Double = 44100, frames: AVAudioFramePosition = 44100 * 4) {
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else {
@@ -51,36 +67,43 @@ private final class RampSource: @unchecked Sendable, SeekablePCMSource {
     }
 
     func seek(toFrame frame: AVAudioFramePosition) throws {
-        seekCount += 1
-
-        if failsSeek {
-            throw NSError(domain: "RampSource", code: 1)
+        let fails = state.withLock { state in
+            state.seekCount += 1
+            guard !state.failsSeek else { return true }
+            state.framePosition = max(0, min(frame, totalFrameCount))
+            return false
         }
 
-        framePosition = max(0, min(frame, totalFrameCount))
+        if fails {
+            throw NSError(domain: "RampSource", code: 1)
+        }
     }
 
     func readNextChunk(into buffer: AVAudioPCMBuffer, frameCount: AVAudioFrameCount) throws -> AVAudioFrameCount {
-        readCount += 1
+        let read: (start: AVAudioFramePosition, written: AVAudioFrameCount)? = state.withLock { state in
+            state.readCount += 1
+            guard state.readCount != state.failsReadNumber else { return nil }
 
-        if readCount == failsReadNumber {
+            let available = AVAudioFrameCount(max(0, totalFrameCount - state.framePosition))
+            let written = min(frameCount, available)
+            let start = state.framePosition
+            state.framePosition += AVAudioFramePosition(written)
+            return (start, written)
+        }
+
+        guard let read else {
             throw NSError(domain: "RampSource", code: 2)
         }
 
-        let available = AVAudioFrameCount(max(0, totalFrameCount - framePosition))
-        let written = min(frameCount, available)
+        buffer.frameLength = read.written
 
-        buffer.frameLength = written
+        guard read.written > 0, let channel = buffer.floatChannelData?[0] else { return 0 }
 
-        guard written > 0, let channel = buffer.floatChannelData?[0] else { return 0 }
-
-        for index in 0 ..< Int(written) {
-            channel[index] = Float(framePosition + AVAudioFramePosition(index))
+        for index in 0 ..< Int(read.written) {
+            channel[index] = Float(read.start + AVAudioFramePosition(index))
         }
 
-        framePosition += AVAudioFramePosition(written)
-
-        return written
+        return read.written
     }
 }
 
@@ -860,18 +883,19 @@ final class StreamPlayerTests: TestCaseModel {
 
         try await wait(for: source.isInUse, timeout: 5)
 
-        // The player rather than the rig: `Rig` holds a non-Sendable `AVAudioEngine`, so sending the
-        // whole thing into an `async let` is a data race in the Swift 6 language mode.
+        // The player rather than the rig: `Rig` holds a non-Sendable `AVAudioEngine`. Every
+        // overlapping call runs on the main actor, as a host drives a player, so the calls
+        // interleave only at their suspension points.
         let player = rig.player
 
         // Lands while the feed task is inside a read, so it parks on the wait.
-        async let rescheduled: Void = player.schedule(from: 10, to: 3600)
+        let rescheduled = Task { @MainActor in try await player.schedule(from: 10, to: 3600) }
 
         // Inside that wait, which is where the repeat has to be harmless.
         try await wait(sec: 0.05)
-        try? rig.player.enqueueRepeat()
+        await MainActor.run { try? player.enqueueRepeat() }
 
-        _ = try? await rescheduled
+        _ = try? await rescheduled.value
 
         #expect(
             source.peakConcurrentCallers == 1,
@@ -947,8 +971,8 @@ final class StreamPlayerTests: TestCaseModel {
         )
     }
 
-    /// The wait `schedule` performs is its only suspension point, and a second `schedule` can
-    /// complete inside it - `@MainActor` serializes the calls but not across an `await`. The
+    /// The wait `schedule` performs is a suspension point, and a second `schedule` from the same
+    /// actor can complete inside it: the actor serializes the calls but not across an `await`. The
     /// superseded call must not go on to seek a source the newer one has taken.
     @Test func concurrentSchedulesDoNotOverlapOnTheSource() async throws {
         let source = ConcurrencyProbeSource()
@@ -959,17 +983,18 @@ final class StreamPlayerTests: TestCaseModel {
 
         try await wait(for: source.isInUse, timeout: 5)
 
-        // The player rather than the rig: `Rig` holds a non-Sendable `AVAudioEngine`, so sending the
-        // whole thing into an `async let` is a data race in the Swift 6 language mode.
+        // The player rather than the rig: `Rig` holds a non-Sendable `AVAudioEngine`. Every
+        // overlapping call runs on the main actor, as a host drives a player, so the calls
+        // interleave only at their suspension points.
         let player = rig.player
 
         // Both land while the feed task is inside a read, so both have to wait it out.
-        async let first: Void = player.schedule(from: 0, to: 3600)
-        async let second: Void = player.schedule(from: 10, to: 3600)
+        let first = Task { @MainActor in try await player.schedule(from: 0, to: 3600) }
+        let second = Task { @MainActor in try await player.schedule(from: 10, to: 3600) }
 
         // One of them is superseded and throws; which one is the race and is not the assertion.
-        _ = try? await first
-        _ = try? await second
+        _ = try? await first.value
+        _ = try? await second.value
 
         #expect(
             source.peakConcurrentCallers == 1,
@@ -984,15 +1009,16 @@ final class StreamPlayerTests: TestCaseModel {
         let rig = try await makeRig(source: source, duration: 3600)
         let player = rig.player
 
-        async let first: Void = player.schedule(from: 0, to: 3600)
+        // On the main actor, as a host drives a player, so the two interleave only where they suspend.
+        let first = Task { @MainActor in try await player.schedule(from: 0, to: 3600) }
 
         // Nothing was scheduled before, so a call in flight is the first schedule's prefill.
         try await wait(for: source.isInUse, timeout: 5)
 
-        async let second: Void = player.schedule(from: 10, to: 3600)
+        let second = Task { @MainActor in try await player.schedule(from: 10, to: 3600) }
 
-        _ = try? await first
-        _ = try? await second
+        _ = try? await first.value
+        _ = try? await second.value
 
         #expect(
             source.peakConcurrentCallers == 1,
@@ -1006,14 +1032,15 @@ final class StreamPlayerTests: TestCaseModel {
         let rig = try await makeRig(source: source, duration: 3600)
         let player = rig.player
 
-        async let scheduled: Void = player.schedule(from: 0, to: 3600)
+        // On the main actor, as a host drives a player, so the two interleave only where they suspend.
+        let scheduled = Task { @MainActor in try await player.schedule(from: 0, to: 3600) }
 
         try await wait(for: source.isInUse, timeout: 5)
 
-        await player.unload()
+        await Task { @MainActor in await player.unload() }.value
 
         #expect(source.isInUse == false, "unload() returned with the prefill still inside the source")
 
-        _ = try? await scheduled
+        _ = try? await scheduled.value
     }
 }
