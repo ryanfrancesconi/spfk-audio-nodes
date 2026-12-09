@@ -11,7 +11,7 @@ import Testing
 /// Both are `weak`, so releasing the host releases the whole graph.
 @MainActor
 @Suite struct AudioTrackLifetimeTests {
-    final class Host: AudioTrackDelegate, @unchecked Sendable {
+    final class Host: AudioTrackDelegate, Sendable {
         func audioUnitChain(_ audioUnitChain: AudioUnitChain, event: AudioUnitChainEvent) async {}
 
         func connectAndAttach(_ node1: AVAudioNode, to node2: AVAudioNode, format: AVAudioFormat?) async throws {}
