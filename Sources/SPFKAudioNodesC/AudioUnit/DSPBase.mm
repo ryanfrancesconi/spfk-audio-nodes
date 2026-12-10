@@ -112,17 +112,18 @@ void DSPBase::applyEvents(AURenderEvent const *events) {
     }
 }
 
+// Called on the thread setting the value, which may differ from the one allocating, so it writes
+// only the ramper's atomics unless `immediate` (render thread only). `init` adopts the value.
 void DSPBase::setParameter(AUParameterAddress address, float value, bool immediate) {
-    if (address < maxParameters) {
-        if (auto parameter = parameters[address]) {
-            if (immediate || !isInitialized) {
-                parameter->startRamp(value, 0);
-            } else {
-                parameter->setUIValue(value);
-            }
-        }
+    if (address >= maxParameters) return;
+
+    auto parameter = parameters[address];
+    if (!parameter) return;
+
+    if (immediate) {
+        parameter->startRamp(value, 0);
     } else {
-        return;
+        parameter->setUIValue(value);
     }
 }
 
@@ -141,6 +142,11 @@ float DSPBase::getParameter(AUParameterAddress address) {
 void DSPBase::init(int channelCount, double sampleRate) {
     this->channelCount = channelCount;
     this->sampleRate = sampleRate;
+
+    for (int index = 0; index < maxParameters && parameters[index]; ++index) {
+        parameters[index]->init();
+    }
+
     isInitialized = true;
 }
 

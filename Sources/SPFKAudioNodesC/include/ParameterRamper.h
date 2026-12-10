@@ -42,12 +42,15 @@ class ParameterRamper {
   public:
     ParameterRamper(float value = 0.0f) : changeCounter(0) { setImmediate(value); }
 
+    /// Adopts the UI value without a ramp. Call when render resources are allocated, before the
+    /// first render. A value set after the counter is read still ramps in at the next render.
     void init() {
-        /*
-           Call this from the kernel init.
-           Updates the internal value from the UI value.
-         */
-        setImmediate(_uiValue);
+        updateCounter = changeCounter;
+        float value = _uiValue;
+        _goal = value;
+        inverseSlope = 0.0;
+        samplesRemaining = 0;
+        lastValue = value;
     }
 
     void reset() { changeCounter = updateCounter = 0; }

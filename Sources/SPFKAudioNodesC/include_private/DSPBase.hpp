@@ -45,7 +45,8 @@ struct DSPBase {
     int channelCount;
     double sampleRate;
 
-    bool isInitialized = false;
+    /// Read off the render thread too: `TimePitchDSP::setQuality` runs on the caller's thread.
+    std::atomic<bool> isInitialized{false};
 
     // current time in samples
     AUEventSampleTime now = 0;
