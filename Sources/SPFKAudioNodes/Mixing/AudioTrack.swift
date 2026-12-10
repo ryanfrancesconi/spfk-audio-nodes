@@ -25,16 +25,16 @@ public final class AudioTrack {
     }
 
     /// effects
-    public private(set) lazy var audioUnitChain: AudioUnitChain = .init(delegate: self)
+    public private(set) lazy var audioUnitChain: AudioUnitChain = .init(delegate: self, hostAUState: hostAUState)
 
-    /// Host AU state forwarded to the effects chain after each insert or un-bypass.
-    /// Set by the workspace coordinator after creation.
-    public var hostAUState: HostAUState?
+    /// The host transport the effects chain gives each Audio Unit it inserts.
+    public let hostAUState: HostAUState?
 
     public weak var delegate: AudioTrackDelegate?
 
-    public init(delegate: AudioTrackDelegate?) async throws {
+    public init(delegate: AudioTrackDelegate?, hostAUState: HostAUState? = nil) async throws {
         self.delegate = delegate
+        self.hostAUState = hostAUState
 
         mixer = MixerWrapper()
         channelGain = try await ChannelGain()
@@ -59,15 +59,6 @@ extension AudioTrack: @preconcurrency AudioUnitChainDelegate {
     }
 
     public func audioUnitChain(_ audioUnitChain: AudioUnitChain, event: AudioUnitChainEvent) async {
-        switch event {
-        case .didInsert, .didBypass(_, isBypassed: false):
-            if let hostAUState {
-                let data = await audioUnitChain.data
-                await data.update(hostAUState: hostAUState)
-            }
-        default:
-            break
-        }
         await delegate?.audioUnitChain(audioUnitChain, event: event)
     }
 
