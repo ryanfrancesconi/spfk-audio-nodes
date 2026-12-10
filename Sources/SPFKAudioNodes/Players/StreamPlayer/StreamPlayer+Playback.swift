@@ -9,6 +9,11 @@ import SPFKBase
 // MARK: - Playback
 
 extension StreamPlayer {
+    /// Starts the scheduled run.
+    ///
+    /// **Does not stop the node when one is already playing**, as ``FilePlayer`` does not: the queue
+    /// holds the run just scheduled, and ``schedule(from:to:audioTime:onComplete:)`` has already
+    /// superseded the previous one.
     public func play() throws {
         try play(at: nil)
     }
@@ -16,10 +21,6 @@ extension StreamPlayer {
     public func play(at startTime: AVAudioTime?) throws {
         guard playerNode.engine?.isRunning == true else {
             throw NSError(description: "StreamPlayer.play() Engine isn't running or available - play() canceled for \(url?.lastPathComponent ?? "nil")")
-        }
-
-        if isPlaybackArmed {
-            playerNode.stop()
         }
 
         // nil means play immediately, at the time the run gave its first buffer

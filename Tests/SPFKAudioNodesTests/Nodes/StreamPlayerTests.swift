@@ -944,9 +944,9 @@ final class StreamPlayerTests: TestCaseModel {
     /// Superseding a run does not take back the audio it already queued.
     ///
     /// `schedule` ends the outgoing run and fences its callbacks, but the node keeps whatever was
-    /// handed to it - only `playerNode.stop()` discards that, and `schedule` does not call it. So a
-    /// caller that re-schedules without stopping hears the prefill of a range it has moved on from,
-    /// ahead of the range it asked for.
+    /// handed to it - only `playerNode.stop()` discards that, and `schedule` calls it only over an
+    /// armed run. So a caller that re-schedules without stopping hears the prefill of a range it has
+    /// moved on from, ahead of the range it asked for.
     ///
     /// `reschedulingDiscardsTheEarlierRun` does not cover this: it stops in between, which is what
     /// `TransportPlayer.restart()` happens to do.
@@ -1084,6 +1084,38 @@ final class StreamPlayerTests: TestCaseModel {
         #expect(peak == 1, "\(peak) callers were inside the source at once - a repeat started a feed during the prefill")
     }
 
+    /// A run scheduled over an armed one, without a `stop()` between, plays from its own start.
+    ///
+    /// `reschedulingWithoutStoppingDiscardsTheEarlierRunsQueuedAudio` schedules twice before any
+    /// play; here the first run is playing when the second is scheduled and played.
+    @Test func reschedulingOverAPlayingRunStartsAtTheNewRunsStart() async throws {
+        let rate: Double = 44100
+        let source = RampSource(sampleRate: rate, frames: AVAudioFramePosition(rate * 8))
+        let rig = try await makeRig(source: source, duration: 8)
+
+        try await rig.player.schedule(from: 0, to: 8)
+        try rig.player.play()
+
+        try await waitForBuffers(rig.player)
+
+        _ = try render(rig, frameCount: 1024)
+
+        let start: TimeInterval = 4
+        try await rig.player.schedule(from: start, to: 8)
+        try rig.player.play()
+
+        try await waitForBuffers(rig.player)
+
+        let samples = try render(rig, frameCount: 256)
+
+        try #require(samples.count == 256)
+
+        #expect(
+            samples[0] == Float(start * rate),
+            "the run began at frame \(samples[0]), \(samples[0] - Float(start * rate)) frames past its start - play(at:) discarded the prefill"
+        )
+    }
+
     /// A repeat queued during the prefill of a run the prefill holds whole is still taken.
     ///
     /// The prefill leaves nothing for a feed, so `schedule` must start one for the repeat itself.
@@ -1107,5 +1139,37 @@ final class StreamPlayerTests: TestCaseModel {
         try await wait(for: source.readCount > StreamPlayer.prefillBuffers, timeout: 5)
 
         await Task { @MainActor in await player.unload() }.value
+    }
+
+    /// A run scheduled over a playing one and stopped before it plays leaves nothing in the node.
+    ///
+    /// `schedule` supersedes the playing run itself, so `stop()` finds the player unarmed with the
+    /// new run's prefill still queued.
+    @Test func aRunStoppedBeforeItPlaysIsNotHeardOnTheNextRun() async throws {
+        let rate: Double = 44100
+        let source = RampSource(sampleRate: rate, frames: AVAudioFramePosition(rate * 8))
+        let rig = try await makeRig(source: source, duration: 8)
+
+        try await rig.player.schedule(from: 0, to: 8)
+        try rig.player.play()
+
+        try await waitForBuffers(rig.player)
+
+        _ = try render(rig, frameCount: 1024)
+
+        try await rig.player.schedule(from: 2, to: 8)
+        rig.player.stop()
+
+        let start: TimeInterval = 6
+        try await rig.player.schedule(from: start, to: 8)
+        try rig.player.play()
+
+        try await waitForBuffers(rig.player)
+
+        let samples = try render(rig, frameCount: 256)
+
+        try #require(samples.count == 256)
+
+        #expect(samples[0] == Float(start * rate), "the run began at frame \(samples[0]) - the stopped run's buffers were still queued")
     }
 }

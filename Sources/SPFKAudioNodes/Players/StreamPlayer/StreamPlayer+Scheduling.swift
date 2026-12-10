@@ -126,6 +126,15 @@ extension StreamPlayer {
             throw NSError(file: #file, function: #function, description: "Superseded by a later schedule")
         }
 
+        // Supersede the playing run here rather than in `play(at:)`, which reaches the node only
+        // after the prefill has queued this run's first buffers and would clear them with the old
+        // ones. After the wait, so the outgoing task can queue nothing behind the stop; the
+        // generation already moved, so the handlers the stop fires are inert.
+        if isPlaybackArmed {
+            isPlaybackArmed = false
+            playerNode.stop()
+        }
+
         let run = Run(
             source: source,
             generation: generation,
