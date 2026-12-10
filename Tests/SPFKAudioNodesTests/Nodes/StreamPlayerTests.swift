@@ -1043,4 +1043,69 @@ final class StreamPlayerTests: TestCaseModel {
 
         _ = try? await scheduled.value
     }
+
+    /// A repeat queued while `schedule` awaits its prefill, after the new run is current.
+    ///
+    /// `aRepeatQueuedDuringAScheduleWaitDoesNotOverlapOnTheSource` covers the earlier wait, where the
+    /// outgoing run is still current and the generation check rejects the repeat. Here the repeat
+    /// passes that check, so it must not start a feed while the prefill is still reading.
+    @Test func aRepeatQueuedDuringAPrefillDoesNotOverlapOnTheSource() async throws {
+        let source = ConcurrencyProbeSource()
+        let rig = try await makeRig(source: source, duration: 3600)
+        let player = rig.player
+
+        try await player.schedule(from: 0, to: 3600)
+        try player.play()
+
+        try await wait(for: source.isInUse, timeout: 5)
+
+        let outgoing = try #require(await MainActor.run { player.currentRun?.generation })
+
+        // On the main actor, as a host drives a player, so the calls interleave only where they suspend.
+        let rescheduled = Task { @MainActor in try await player.schedule(from: 10, to: 3600) }
+
+        // The new run is current once `schedule` is past its wait, and then it suspends on the prefill.
+        var isPrefilling = false
+        for _ in 0 ..< 1000 where !isPrefilling {
+            isPrefilling = await MainActor.run { player.currentRun.map { $0.generation != outgoing } ?? false }
+            if !isPrefilling { try await Task.sleep(for: .milliseconds(5)) }
+        }
+
+        try #require(isPrefilling, "the second schedule never replaced the run")
+
+        await MainActor.run { try? player.enqueueRepeat() }
+
+        _ = try? await rescheduled.value
+
+        let peak = source.peakConcurrentCallers
+
+        await Task { @MainActor in await player.unload() }.value
+
+        #expect(peak == 1, "\(peak) callers were inside the source at once - a repeat started a feed during the prefill")
+    }
+
+    /// A repeat queued during the prefill of a run the prefill holds whole is still taken.
+    ///
+    /// The prefill leaves nothing for a feed, so `schedule` must start one for the repeat itself.
+    @Test func aRepeatQueuedDuringAPrefillThatHoldsTheWholeRangeIsTaken() async throws {
+        let source = ConcurrencyProbeSource()
+        let rig = try await makeRig(source: source, duration: 3600)
+        let player = rig.player
+
+        // One and a half chunks, so the two prefill reads take the whole range.
+        let end = Double(StreamPlayer.chunkFrames) * 1.5 / source.processingFormat.sampleRate
+
+        let scheduled = Task { @MainActor in try await player.schedule(from: 0, to: end) }
+
+        // No run came before, so the source is in use only by this prefill.
+        try await wait(for: source.isInUse, timeout: 5)
+
+        try await MainActor.run { try player.enqueueRepeat() }
+
+        try await scheduled.value
+
+        try await wait(for: source.readCount > StreamPlayer.prefillBuffers, timeout: 5)
+
+        await Task { @MainActor in await player.unload() }.value
+    }
 }

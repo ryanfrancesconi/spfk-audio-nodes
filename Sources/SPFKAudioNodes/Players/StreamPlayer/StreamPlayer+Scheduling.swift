@@ -136,6 +136,10 @@ extension StreamPlayer {
         currentRun = run
         currentSignals = signals
 
+        // The prefill is this run's consumer from here, so a repeat queued during it is recorded and
+        // left to the feed started below, rather than starting a second one on the source.
+        feedState.withLock { $0.isFeeding = true }
+
         runAnchor = audioTime
 
         // Awaited here, so a bad seek or an undecodable first packet is *thrown* from `schedule`
@@ -153,14 +157,36 @@ extension StreamPlayer {
 
         feedTask = Task { _ = await prefill.result }
 
-        let hasMoreToFeed = try await prefill.value
+        let hasMoreToFeed: Bool
 
+        do {
+            hasMoreToFeed = try await prefill.value
+        } catch {
+            feedState.withLock { state in
+                guard state.generation == generation else { return }
+
+                state.isFeeding = false
+            }
+
+            throw error
+        }
+
+        // A later run's `endRun` has already cleared the flag on its own behalf.
         guard feedState.withLock({ $0.generation }) == generation else {
             throw NSError(file: #file, function: #function, description: "Superseded by a later schedule")
         }
 
-        // The whole range fit in the prefill, so there is nothing left to feed.
-        guard hasMoreToFeed else { return }
+        // The whole range fit in the prefill: a feed is still needed for a repeat queued during it.
+        let needsFeed = feedState.withLock { state -> Bool in
+            guard hasMoreToFeed || state.pendingRepeats > 0 else {
+                state.isFeeding = false
+                return false
+            }
+
+            return true
+        }
+
+        guard needsFeed else { return }
 
         startFeeding(run, signals: signals)
     }
