@@ -57,6 +57,9 @@ extension StreamPlayer {
     /// `AVAudioPlayerNode.h`) is that calls made *from a completion handler* be serialized against
     /// the rest, which is why every node call here happens on this path or on the single feed task
     /// and never in a callback.
+    ///
+    /// Throws `CancellationError` when a later `schedule` or `stop()` superseded this run during
+    /// its suspension.
     nonisolated(nonsending) public func schedule(
         from startingTime: TimeInterval? = nil,
         to endingTime: TimeInterval? = nil,
@@ -123,7 +126,7 @@ extension StreamPlayer {
         // That call has already taken the source; carrying on would seek underneath it, which is the
         // two-consumer bug this wait exists to prevent.
         guard feedState.withLock({ $0.generation }) == generation else {
-            throw NSError(file: #file, function: #function, description: "Superseded by a later schedule")
+            throw CancellationError()
         }
 
         // Supersede the playing run here rather than in `play(at:)`, which reaches the node only
@@ -185,7 +188,7 @@ extension StreamPlayer {
 
         // A later run's `endRun` has already cleared the flag on its own behalf.
         guard feedState.withLock({ $0.generation }) == generation else {
-            throw NSError(file: #file, function: #function, description: "Superseded by a later schedule")
+            throw CancellationError()
         }
 
         // The whole range fit in the prefill: a feed is still needed for a repeat queued during it.
