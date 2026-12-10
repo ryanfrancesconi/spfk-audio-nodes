@@ -16,6 +16,10 @@ import Testing
 
         func connectAndAttach(_ node1: AVAudioNode, to node2: AVAudioNode, format: AVAudioFormat?) async throws {}
 
+        func performGraphWork(_ work: @Sendable () throws -> Void) async throws {
+            try work()
+        }
+
         var availableAudioUnitComponents: [AVAudioUnitComponent]? { [] }
 
         var audioUnitManufacturerCollection: [AudioUnitManufacturerCollection] { [] }

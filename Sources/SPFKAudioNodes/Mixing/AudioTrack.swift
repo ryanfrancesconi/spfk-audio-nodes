@@ -48,6 +48,16 @@ extension AudioTrack: @preconcurrency AudioUnitChainDelegate {
         try await delegate?.connectAndAttach(node1, to: node2, format: format)
     }
 
+    /// Forwarded with the connections, so it runs where the delegate makes them; with no delegate,
+    /// on the main actor here.
+    public func performGraphWork(_ work: @Sendable () throws -> Void) async throws {
+        if let delegate {
+            try await delegate.performGraphWork(work)
+        } else {
+            try work()
+        }
+    }
+
     public func audioUnitChain(_ audioUnitChain: AudioUnitChain, event: AudioUnitChainEvent) async {
         switch event {
         case .didInsert, .didBypass(_, isBypassed: false):
