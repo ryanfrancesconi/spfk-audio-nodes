@@ -139,7 +139,8 @@ extension StreamPlayer {
             source: source,
             generation: generation,
             signal: continuation,
-            onComplete: onComplete
+            onComplete: onComplete,
+            eventHandler: eventHandler
         )
 
         currentRun = run

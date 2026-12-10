@@ -111,6 +111,9 @@ extension StreamPlayer {
         let generation: Int
         let signal: AsyncStream<Void>.Continuation
         let onComplete: (@Sendable () -> Void)?
+
+        /// ``StreamPlayer/eventHandler`` as `schedule` found it, so the feed never reads the player's.
+        let eventHandler: (@Sendable (StreamPlayerEvent) -> Void)?
     }
 
     /// Decodes and schedules the run, keeping ``targetBuffersInFlight`` queued ahead of the playhead
@@ -147,7 +150,7 @@ extension StreamPlayer {
                     try await run.source.seek(toFrame: repeatStart)
                 } catch {
                     run.signal.finish()
-                    eventHandler?(.failed(error))
+                    run.eventHandler?(.failed(error))
                     return
                 }
 
@@ -168,7 +171,7 @@ extension StreamPlayer {
                 // Minutes into a file, with the caller long since returned from `schedule` - the
                 // only way to say so is the event handler.
                 run.signal.finish()
-                eventHandler?(.failed(error))
+                run.eventHandler?(.failed(error))
                 return
             }
         }

@@ -69,7 +69,8 @@ open class StreamPlayer: AudioEngineNodeAU, Mixable, @unchecked Sendable {
     /// running, and nothing is told. One handler rather than a `failureHandler`/`stallHandler` pair
     /// so the surface does not grow a closure per condition.
     ///
-    /// Called from the feed task, on no particular thread.
+    /// Called from the feed task, on no particular thread. Read when a run is scheduled, so a
+    /// handler set during a run takes effect from the next.
     public var eventHandler: (@Sendable (StreamPlayerEvent) -> Void)?
 
     // MARK: - Loaded source
