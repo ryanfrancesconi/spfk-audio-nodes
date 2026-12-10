@@ -165,6 +165,8 @@ extension StreamPlayer {
             return try await self.seekAndPrefill(run, from: startFrame, frames: rangeFrames)
         }
 
+        // Cancelling this wrapper does not reach `prefill`, a task of its own; the prefill stops at
+        // the generation check after its current read, which every path that cancels has moved.
         feedTask = Task { _ = await prefill.result }
 
         let hasMoreToFeed: Bool
