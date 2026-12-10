@@ -55,9 +55,6 @@ let package = Package(
                 .product(name: "SPFKTempo", package: "spfk-tempo"),
                 .product(name: "SPFKTesting", package: "spfk-testing"),
             ],
-            swiftSettings: [
-                .unsafeFlags(["-strict-concurrency=complete"]),
-            ]
         ),
     ],
     cxxLanguageStandard: .cxx20
