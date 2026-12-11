@@ -26,6 +26,7 @@ struct TimePitchDSP : DSPBase {
     std::atomic<TimePitchKernelRef> retiredKernel{nullptr};
 
     std::atomic<int64_t> inputFramesPulled{0};
+    std::atomic<int64_t> outputFramesSkipped{0};
 
     enum HoldKind : int { HoldSample, HoldHost };
     /// A seqlock: odd while a hold is written, and a hold is pending while it differs from `releasedHold`.
@@ -80,6 +81,7 @@ struct TimePitchDSP : DSPBase {
     double latencyAtRate(double rate);
     double rateChangeDelay();
     int64_t framesPulled() const { return inputFramesPulled.load(std::memory_order_relaxed); }
+    int64_t framesSkipped() const { return outputFramesSkipped.load(std::memory_order_relaxed); }
 
     void setParameter(AUParameterAddress address, AUValue value, bool immediate) override;
     float getParameter(AUParameterAddress address) override;

@@ -136,4 +136,10 @@ public class TimePitch: AudioEngineNodeAU, TypeDescribable {
         guard let dsp else { return 0 }
         return inputFramesPulledTimePitchDSP(dsp)
     }
+
+    /// Every output frame the device skipped, as after an overload, since render resources were allocated.
+    var outputFramesSkipped: Int64 {
+        guard let dsp else { return 0 }
+        return outputFramesSkippedTimePitchDSP(dsp)
+    }
 }

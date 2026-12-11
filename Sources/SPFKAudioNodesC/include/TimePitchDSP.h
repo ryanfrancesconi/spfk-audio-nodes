@@ -41,6 +41,9 @@ double rateChangeDelayTimePitchDSP(DSPRef pDSP);
 /// Every input frame pulled since render resources were allocated, bypassed or not.
 int64_t inputFramesPulledTimePitchDSP(DSPRef pDSP);
 
+/// Every output frame the device skipped between blocks, whose input was pulled and discarded.
+int64_t outputFramesSkippedTimePitchDSP(DSPRef pDSP);
+
 /// Holds the node's start until `sampleTime`, an output sample time. Until then it renders silence
 /// and pulls its upstream 1:1, discarding it, so the upstream's timeline never jumps; from then it
 /// renders from a reset. Returns the upstream sample time of the start frame, where a player

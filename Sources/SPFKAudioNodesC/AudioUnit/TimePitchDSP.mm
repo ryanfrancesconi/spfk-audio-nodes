@@ -18,6 +18,8 @@ double latencyAtRateTimePitchDSP(DSPRef pDSP, double rate) {
 
 int64_t inputFramesPulledTimePitchDSP(DSPRef pDSP) { return static_cast<TimePitchDSP *>(pDSP)->framesPulled(); }
 
+int64_t outputFramesSkippedTimePitchDSP(DSPRef pDSP) { return static_cast<TimePitchDSP *>(pDSP)->framesSkipped(); }
+
 TimePitchDSP::TimePitchDSP() : DSPBase(1, false) {
     for (auto &value : parameterValues) value.store(0);
     parameterValues[TimePitchParameterRate].store(1);
@@ -231,6 +233,7 @@ AUAudioUnitStatus TimePitchDSP::render(AudioUnitRenderActionFlags *actionFlags, 
         hasInputTime = true;
     } else if (const double skipped = timestamp->mSampleTime - publishedOutputTime.load(std::memory_order_relaxed);
                skipped > 0) {
+        outputFramesSkipped.fetch_add(int64_t(std::llround(skipped)), std::memory_order_relaxed);
         if (const AUAudioUnitStatus status = skipInput(timestamp, skipped, kernelRef, bypassed, pullInputBlock);
             status != noErr) {
             return status;

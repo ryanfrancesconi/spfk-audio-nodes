@@ -145,6 +145,7 @@ final class TimePitchHostTimeStartTests: TestCaseModel {
         let lastHeard = AVAudioTime.seconds(forHostTime: heardHostTime) + Double(passFrames - 1) / sampleRate / heardRate
         let playedBack = capture.lock.withLock { capture.playedBackHostTime }
         if overload { #expect(stall.withLock { $0.hasStalled }) }
+        if overload, inPath { #expect(timePitch.outputFramesSkipped > 0) }
         reportTimePitch(
             "dataPlayedBack \(rate)x, held \(held), bypassed \(bypassed)",
             playedBack.map { String(format: "fired %.1f ms after the last frame was heard", (AVAudioTime.seconds(forHostTime: $0) - lastHeard) * 1000) } ?? "never fired"
