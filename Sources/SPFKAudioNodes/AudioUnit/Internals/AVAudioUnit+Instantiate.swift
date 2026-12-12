@@ -29,7 +29,7 @@ extension AVAudioUnit {
         )
 
         if let localAU = avAudioUnit.auAudioUnit as? SPFKAudioUnit {
-            try await localAU.update(format: AudioDefaults.shared.systemFormat)
+            try localAU.update(format: AudioDefaults.shared.systemFormat)
         }
 
         return avAudioUnit

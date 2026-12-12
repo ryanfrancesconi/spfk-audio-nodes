@@ -177,6 +177,6 @@ public final class NodeAutomation {
     }
 
     private var sampleRate: Double {
-        unit.outputBusses.count > 0 ? unit.outputBusses[0].format.sampleRate : AudioDefaults.shared.unsafeSystemFormat.sampleRate
+        unit.outputBusses.count > 0 ? unit.outputBusses[0].format.sampleRate : AudioDefaults.shared.systemFormat.sampleRate
     }
 }

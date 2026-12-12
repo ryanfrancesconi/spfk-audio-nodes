@@ -140,7 +140,7 @@ open class SPFKAudioUnit: AUAudioUnit {
 
     /// create audio bus connection points
     private func createBusses(format: AVAudioFormat?) throws {
-        let format = format ?? AudioDefaults.shared.unsafeSystemFormat
+        let format = format ?? AudioDefaults.shared.systemFormat
 
         inputBusArray.removeAll()
         outputBusArray.removeAll()

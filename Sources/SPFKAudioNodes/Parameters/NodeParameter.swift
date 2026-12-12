@@ -48,7 +48,7 @@ public class NodeParameter {
 
     public var sampleRate: Double {
         avAudioNode?.outputFormat(forBus: 0).sampleRate ??
-            AudioDefaults.shared.unsafeSystemFormat.sampleRate
+            AudioDefaults.shared.systemFormat.sampleRate
     }
 
     public var def: NodeParameterDef
