@@ -212,4 +212,61 @@ final class AutomationSchedulerRenderTests: TestCaseModel {
         #expect(output[0][resumeAt - 1] == 1, "bypassed")
         #expect(abs(output[0][resumeAt] - Float(Double(resumeAt) / rate)) < 1e-6)
     }
+
+    /// A host-anchored mapping republished while playing keeps the sample its anchor was first bound
+    /// to, as the player it follows does, even when the adopting block's clock estimate has moved.
+    @Test func aRepublishedHostAnchorKeepsItsSample() async throws {
+        let channelGain = try await ChannelGain()
+        let unit = try #require((channelGain.avAudioNode as? AVAudioUnit)?.auAudioUnit)
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2))
+        let blockSize: AUAudioFrameCount = 2048
+        try unit.inputBusses[0].setFormat(format)
+        try unit.outputBusses[0].setFormat(format)
+        unit.maximumFramesToRender = blockSize
+        try unit.allocateRenderResources()
+        defer { unit.deallocateRenderResources() }
+
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        let ticksPerFrame = 1e9 / rate * Double(timebase.denom) / Double(timebase.numer)
+        let anchorHost: UInt64 = 1 << 40
+
+        let output = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: blockSize))
+        let render = unit.renderBlock
+
+        /// Renders a block at `sample`, its host time on the nominal clock and `rateScalar` as stated.
+        func renderBlock(at sample: Int64, rateScalar: Double) throws -> [Float] {
+            var timestamp = AudioTimeStamp()
+            timestamp.mSampleTime = Double(sample)
+            timestamp.mHostTime = anchorHost + UInt64(Double(sample) * ticksPerFrame)
+            timestamp.mRateScalar = rateScalar
+            timestamp.mFlags = [.sampleTimeValid, .hostTimeValid, .rateScalarValid]
+
+            output.frameLength = blockSize
+            var flags = AudioUnitRenderActionFlags()
+            let status = render(&flags, &timestamp, blockSize, 0, output.mutableAudioBufferList) { _, _, frames, _, input in
+                for buffer in UnsafeMutableAudioBufferListPointer(input) {
+                    guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
+                    for i in 0 ..< Int(frames) { data[i] = 1 }
+                }
+                return noErr
+            }
+            try #require(status == noErr)
+            return GainRenderHarness.channels(output)[0]
+        }
+
+        let curve = try linear(to: 10, 0, 1)
+        try GainRenderHarness.publish(curve, on: channelGain, anchor: .host(anchorHost))
+        _ = try renderBlock(at: 0, rateScalar: 1)
+
+        // Six seconds on, the clock's estimate is 100 ppm off: rebinding would move the anchor 29 frames.
+        let republishAt = Int64(6 * rate)
+        try GainRenderHarness.publish(curve, on: channelGain, anchor: .host(anchorHost))
+        _ = try renderBlock(at: republishAt, rateScalar: 1.0001)
+        let settled = republishAt + Int64(blockSize)
+        let values = try renderBlock(at: settled, rateScalar: 1.0001)
+
+        let error = values.indices.map { abs(values[$0] - curve.value(at: Double(settled + Int64($0)) / rate)) }.max() ?? .nan
+        #expect(error <= 1e-6, "max error \(error)")
+    }
 }

@@ -244,6 +244,12 @@ void AutomationScheduler::adopt(AutomationSnapshot *snapshot, const AudioTimeSta
         lastAutomated[parameter] = value;
     }
 
+    snapshot->mapping.renderAnchor = bindAnchor(snapshot->anchor, current, timestamp);
+
+    for (size_t i = 0; i < snapshot->changes.size(); ++i) {
+        snapshot->changeSamples[i] = bindAnchor(snapshot->changes[i].effectiveFrom, current, timestamp);
+    }
+
     if (current) {
         uint32_t head = retiredHead.load(std::memory_order_relaxed);
         retired[head % retireCapacity] = current;
@@ -251,12 +257,6 @@ void AutomationScheduler::adopt(AutomationSnapshot *snapshot, const AudioTimeSta
     }
 
     current = snapshot;
-    current->mapping.renderAnchor = bindAnchor(current->anchor, timestamp);
-
-    for (size_t i = 0; i < current->changes.size(); ++i) {
-        current->changeSamples[i] = bindAnchor(current->changes[i].effectiveFrom, timestamp);
-    }
-
     activeMapping = current->mapping;
     nextChange = 0;
 
@@ -318,6 +318,25 @@ int64_t AutomationScheduler::bindAnchor(const DSPAutomationAnchor &anchor, const
     }
 
     return blockStart;
+}
+
+/// A host time `outgoing` already bound keeps its sample: binding it again through a later block's
+/// clock estimate can move it frames away from the player that bound it once.
+int64_t AutomationScheduler::bindAnchor(const DSPAutomationAnchor &anchor, const AutomationSnapshot *outgoing,
+                                        const AudioTimeStamp *timestamp) const {
+    if (outgoing != nullptr && anchor.kind == DSPAutomationAnchorHost) {
+        auto sameHost = [&](const DSPAutomationAnchor &bound) {
+            return bound.kind == DSPAutomationAnchorHost && bound.hostTime == anchor.hostTime;
+        };
+
+        if (sameHost(outgoing->anchor)) return outgoing->mapping.renderAnchor;
+
+        for (size_t i = 0; i < outgoing->changes.size(); ++i) {
+            if (sameHost(outgoing->changes[i].effectiveFrom)) return outgoing->changeSamples[i];
+        }
+    }
+
+    return bindAnchor(anchor, timestamp);
 }
 
 void AutomationScheduler::publishClock(const AudioTimeStamp *timestamp, AUAudioFrameCount frameCount) {

@@ -115,6 +115,8 @@ class AutomationScheduler {
 
     void adopt(AutomationSnapshot *snapshot, const AudioTimeStamp *timestamp, ParameterRamper *const *rampers);
     int64_t bindAnchor(const DSPAutomationAnchor &anchor, const AudioTimeStamp *timestamp) const;
+    int64_t bindAnchor(const DSPAutomationAnchor &anchor, const AutomationSnapshot *outgoing,
+                       const AudioTimeStamp *timestamp) const;
     void foldChanges(int64_t throughSample);
     void fill(const AutomationLane &lane, int parameter, int64_t firstSample, AUAudioFrameCount frames, float *values);
     void applyGlide(int parameter, float *values, AUAudioFrameCount frameCount);
