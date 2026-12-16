@@ -5,7 +5,7 @@
 #include "DSPBase.h"
 #include "DSPBase.hpp"
 #include "ChannelGainDSP.h"
-#include "ParameterRamper.h"
+#include "ParameterRamper.hpp"
 
 struct ChannelGainDSP : DSPBase {
   private:

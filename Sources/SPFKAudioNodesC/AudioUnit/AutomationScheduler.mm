@@ -7,7 +7,7 @@
 
 #include "AutomationFill.hpp"
 #include "DSPBase.hpp"
-#import "ParameterRamper.h"
+#import "ParameterRamper.hpp"
 
 // MARK: - C entry points
 

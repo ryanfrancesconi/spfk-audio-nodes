@@ -2,7 +2,7 @@
 
 #import "DSPBase.h"
 #include "DSPBase.hpp"
-#import "ParameterRamper.h"
+#import "ParameterRamper.hpp"
 
 AUInternalRenderBlock dspInternalRenderBlock(DSPRef pDSP) { return pDSP->internalRenderBlock(); }
 
