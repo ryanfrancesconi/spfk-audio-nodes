@@ -68,8 +68,7 @@ final class TimePitchHeldStartReports: TestCaseModel {
     }
 
     private func reportCompletion(_ type: AVAudioPlayerNodeCompletionCallbackType, rate: Double, bypassed: Bool) async throws {
-        final class Callback: @unchecked Sendable {
-            let lock = NSLock()
+        struct Callback: Sendable {
             var renderedFrames: Int64 = 0
             var firedAt: Int64?
         }
@@ -84,9 +83,9 @@ final class TimePitchHeldStartReports: TestCaseModel {
         let frames = Int(sampleRate / 2)
         var samples = [Float](repeating: 0, count: frames)
         samples[frames - 1] = 1
-        let callback = Callback()
+        let callback = Locked(Callback())
         rig.player.scheduleBuffer(try TimePitchRig.makeBuffer([samples, samples]), at: nil, completionCallbackType: type) { _ in
-            callback.lock.withLock { callback.firedAt = callback.firedAt ?? callback.renderedFrames }
+            callback.withLock { $0.firedAt = $0.firedAt ?? $0.renderedFrames }
         }
         let latency = rig.latencyFrames(atRate: rate)
         let heard = now + latency + 1000
@@ -97,13 +96,14 @@ final class TimePitchHeldStartReports: TestCaseModel {
         var output: [Float] = []
         while Int64(output.count) < lastHeard - now + 2 * Int64(sampleRate) {
             output += try rig.render(frames: 512)[0]
-            callback.lock.withLock { callback.renderedFrames = rig.engine.manualRenderingSampleTime }
+            let rendered = rig.engine.manualRenderingSampleTime
+            callback.withLock { $0.renderedFrames = rendered }
             try await Task.sleep(for: .milliseconds(2))
         }
 
         let foundHeard = now + Int64(peakFrame(in: output, near: Int(lastHeard - now), radius: 1200))
         let label = "\(type == .dataConsumed ? "consumed" : type == .dataRendered ? "rendered" : "playedBack") \(rate)x bypassed \(bypassed)"
-        guard let fired = callback.lock.withLock({ callback.firedAt }) else {
+        guard let fired = callback.value.firedAt else {
             reportTimePitch(label, "never fired within 2 s after the last sample was heard")
             return
         }

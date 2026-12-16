@@ -13,10 +13,6 @@ import Testing
 /// time is ahead, and joined on its grid when the time has passed. Runs on the output device, silenced.
 @Suite(.tags(.hardware, .engine), .serialized)
 final class MetronomeHostTimeStartTests: TestCaseModel {
-    private final class Capture: @unchecked Sendable {
-        let lock = NSLock()
-        var blocks: [(hostTime: UInt64, samples: [Float])] = []
-    }
 
     /// Seconds from now to the requested host time: ahead, and already passed.
     @Test(arguments: [0.2, -0.3])
@@ -33,11 +29,11 @@ final class MetronomeHostTimeStartTests: TestCaseModel {
         engine.connect(metronome.sourceNode, to: engine.mainMixerNode, format: format)
         engine.mainMixerNode.outputVolume = 0
 
-        let capture = Capture()
+        let capture = Locked<[(hostTime: UInt64, samples: [Float])]>([])
         metronome.sourceNode.installTap(onBus: 0, bufferSize: 512, format: format) { buffer, time in
             guard time.isHostTimeValid, let data = buffer.floatChannelData else { return }
             let samples = Array(UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
-            capture.lock.withLock { capture.blocks.append((time.hostTime, samples)) }
+            capture.append((time.hostTime, samples))
         }
 
         try engine.start()
@@ -60,7 +56,7 @@ final class MetronomeHostTimeStartTests: TestCaseModel {
         try await Task.sleep(for: .seconds(1.4))
         metronome.stop()
 
-        let blocks = capture.lock.withLock { capture.blocks }
+        let blocks = capture.value
 
         // The beats due after the call; one already passed stays unheard.
         let expected: [Double] = (1 ... 4)

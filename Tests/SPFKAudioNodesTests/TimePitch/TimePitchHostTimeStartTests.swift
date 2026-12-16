@@ -15,8 +15,7 @@ import Testing
 /// must be heard at H + p / r. Runs on the output device, silenced after the node.
 @Suite(.tags(.hardware, .engine), .serialized)
 final class TimePitchHostTimeStartTests: TestCaseModel {
-    private final class Capture: @unchecked Sendable {
-        let lock = NSLock()
+    private struct Capture: Sendable {
         var blocks: [(hostTime: UInt64, samples: [Float])] = []
         var playedBackHostTime: UInt64?
     }
@@ -63,11 +62,11 @@ final class TimePitchHostTimeStartTests: TestCaseModel {
         engine.connect(tapped, to: engine.mainMixerNode, format: format)
         engine.mainMixerNode.outputVolume = 0
 
-        let capture = Capture()
+        let capture = Locked(Capture())
         tapped.installTap(onBus: 0, bufferSize: 512, format: format) { buffer, time in
             guard time.isHostTimeValid, let data = buffer.floatChannelData else { return }
             let samples = Array(UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))
-            capture.lock.withLock { capture.blocks.append((time.hostTime, samples)) }
+            capture.withLock { $0.blocks.append((time.hostTime, samples)) }
         }
 
         // Blocks one render cycle at or after `hostTime`, so the device skips the frames it missed.
@@ -107,7 +106,7 @@ final class TimePitchHostTimeStartTests: TestCaseModel {
         let releaseHostTime = heardHostTime - AVAudioTime.hostTime(forSeconds: latency)
         player.scheduleBuffer(rebuilt, at: AVAudioTime(sampleTime: 0, atRate: sampleRate), completionCallbackType: .dataPlayedBack) { _ in
             let now = mach_absolute_time()
-            capture.lock.withLock { capture.playedBackHostTime = now }
+            capture.withLock { $0.playedBackHostTime = now }
         }
         // Between the first click and the second.
         if overload {
@@ -119,7 +118,7 @@ final class TimePitchHostTimeStartTests: TestCaseModel {
 
         try await Task.sleep(for: .seconds(0.9 + latency + 3.2 / heardRate))
 
-        let blocks = capture.lock.withLock { capture.blocks }
+        let blocks = capture.value.blocks
         var landings: [Double] = []
         for click in stride(from: spacing / 2, to: passFrames, by: spacing) {
             let expected = AVAudioTime.seconds(forHostTime: heardHostTime) + Double(click) / sampleRate / heardRate
@@ -143,7 +142,7 @@ final class TimePitchHostTimeStartTests: TestCaseModel {
         )
         // When the transport's completion fires, against when the pass's last frame is heard. A report.
         let lastHeard = AVAudioTime.seconds(forHostTime: heardHostTime) + Double(passFrames - 1) / sampleRate / heardRate
-        let playedBack = capture.lock.withLock { capture.playedBackHostTime }
+        let playedBack = capture.value.playedBackHostTime
         if overload { #expect(stall.withLock { $0.hasStalled }) }
         if overload, inPath { #expect(timePitch.outputFramesSkipped > 0) }
         reportTimePitch(
