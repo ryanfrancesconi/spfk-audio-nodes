@@ -54,7 +54,7 @@ public class TimePitch: AudioEngineNodeAU, TypeDescribable {
 
     // MARK: - Initialization
 
-    public init() async throws {
+    nonisolated(nonsending) public init() async throws {
         audioComponentDescription = AudioComponentDescription(
             componentType: kAudioUnitType_Effect,
             componentSubType: kSPFKSubTypeTimePitch,

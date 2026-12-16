@@ -4,7 +4,7 @@ import AVFoundation
 import SPFKAudioBase
 
 extension AVAudioUnit {
-    public static func instantiateLocal(
+    nonisolated(nonsending) public static func instantiateLocal(
         with componentDescription: AudioComponentDescription,
         named name: String? = nil,
         version: UInt32? = nil

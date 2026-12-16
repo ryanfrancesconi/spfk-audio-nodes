@@ -162,7 +162,7 @@ extension StreamPlayer {
         // A task rather than inline: the seek and the reads suspend, and `feedTask` is what a later
         // `schedule`, `load` or `unload` waits on before touching the source. Without a handle
         // there, one landing during the prefill would seek underneath it.
-        let prefill = Task(priority: .userInitiated) { [weak self] () throws -> Bool in
+        let prefill = Task(priority: .userInitiated) { @concurrent [weak self] () throws -> Bool in
             guard let self else { return false }
 
             return try await self.seekAndPrefill(run, from: startFrame, frames: rangeFrames)
@@ -170,7 +170,7 @@ extension StreamPlayer {
 
         // Cancelling this wrapper does not reach `prefill`, a task of its own; the prefill stops at
         // the generation check after its current read, which every path that cancels has moved.
-        feedTask = Task { _ = await prefill.result }
+        feedTask = Task { @concurrent in _ = await prefill.result }
 
         let hasMoreToFeed: Bool
 

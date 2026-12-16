@@ -90,7 +90,7 @@ extension StreamPlayer {
     func startFeeding(_ run: Run, signals: AsyncStream<Void>) {
         feedState.withLock { $0.isFeeding = true }
 
-        feedTask = Task(priority: .userInitiated) { [weak self] in
+        feedTask = Task(priority: .userInitiated) { @concurrent [weak self] in
             await self?.feed(run, signals: signals)
 
             // Only this run's task may clear the flag. A superseded one exiting after a newer run

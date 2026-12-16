@@ -82,7 +82,7 @@ public class ChannelGain: AudioEngineNodeAU, TypeDescribable {
     ///     Pass a wider range (e.g. `0...16`) when this channel gain will be driven by normalization automation
     ///     that may exceed the default +12 dB ceiling.
     ///
-    public init(gain: AUValue = 1, gainRange: ClosedRange<AUValue> = ChannelGainParameter.defaultGainRange) async throws {
+    nonisolated(nonsending) public init(gain: AUValue = 1, gainRange: ClosedRange<AUValue> = ChannelGainParameter.defaultGainRange) async throws {
         audioComponentDescription = AudioComponentDescription(
             componentType: kAudioUnitType_Effect,
             componentSubType: kSPFKSubTypeChannelGain,
