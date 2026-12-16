@@ -6,12 +6,12 @@
 #include "TimePitchDSP.hpp"
 
 /// Returns nullptr for a subtype with no DSP.
-DSPRef createDSP(OSType code) {
+DSPRef dspCreate(OSType code) {
     switch (code) {
-    case kSPFKSubTypeChannelGain:
+    case kChannelGainSubType:
         return new ChannelGainDSP();
 
-    case kSPFKSubTypeTimePitch:
+    case kTimePitchSubType:
         return new TimePitchDSP();
 
     default:

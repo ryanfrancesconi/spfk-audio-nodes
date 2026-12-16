@@ -4,40 +4,40 @@
 #include "DSPBase.hpp"
 #import "ParameterRamper.h"
 
-AUInternalRenderBlock internalRenderBlockDSP(DSPRef pDSP) { return pDSP->internalRenderBlock(); }
+AUInternalRenderBlock dspInternalRenderBlock(DSPRef pDSP) { return pDSP->internalRenderBlock(); }
 
-size_t inputBusCountDSP(DSPRef pDSP) { return pDSP->getInputBusCount(); }
+size_t dspInputBusCount(DSPRef pDSP) { return pDSP->getInputBusCount(); }
 
-bool canProcessInPlaceDSP(DSPRef pDSP) { return pDSP->bCanProcessInPlace; }
+bool dspCanProcessInPlace(DSPRef pDSP) { return pDSP->bCanProcessInPlace; }
 
-void setBufferDSP(DSPRef pDSP, AudioBufferList *buffer, size_t busIndex) { pDSP->setBuffer(buffer, busIndex); }
+void dspSetBuffer(DSPRef pDSP, AudioBufferList *buffer, size_t busIndex) { pDSP->setBuffer(buffer, busIndex); }
 
-void allocateRenderResourcesDSP(DSPRef pDSP, uint32_t channelCount, double sampleRate, uint32_t maximumFrames) {
+void dspAllocateRenderResources(DSPRef pDSP, uint32_t channelCount, double sampleRate, uint32_t maximumFrames) {
     pDSP->init(channelCount, sampleRate);
     pDSP->allocateAutomation(maximumFrames);
     pDSP->setMaximumFramesToRender(maximumFrames);
 }
 
-void deallocateRenderResourcesDSP(DSPRef pDSP) {
+void dspDeallocateRenderResources(DSPRef pDSP) {
     pDSP->deinit();
     pDSP->automation.drainRetired();
 }
 
-void resetDSP(DSPRef pDSP) { pDSP->reset(); }
+void dspReset(DSPRef pDSP) { pDSP->reset(); }
 
-void setParameterValueDSP(DSPRef pDSP, AUParameterAddress address, AUValue value) {
+void dspSetParameterValue(DSPRef pDSP, AUParameterAddress address, AUValue value) {
     pDSP->setParameter(address, value, /* immediate */ false);
 }
 
-AUValue getParameterValueDSP(DSPRef pDSP, AUParameterAddress address) { return pDSP->getParameter(address); }
+AUValue dspParameterValue(DSPRef pDSP, AUParameterAddress address) { return pDSP->getParameter(address); }
 
-void setBypassDSP(DSPRef pDSP, bool bypass) { pDSP->isBypassed = bypass; }
+void dspSetBypassed(DSPRef pDSP, bool bypass) { pDSP->isBypassed = bypass; }
 
-bool getBypassDSP(DSPRef pDSP) { return pDSP->isBypassed; }
+bool dspIsBypassed(DSPRef pDSP) { return pDSP->isBypassed; }
 
-double latencySecondsDSP(DSPRef pDSP) { return pDSP->latencySeconds(); }
+double dspLatencySeconds(DSPRef pDSP) { return pDSP->latencySeconds(); }
 
-void deleteDSP(DSPRef pDSP) { delete pDSP; }
+void dspDestroy(DSPRef pDSP) { delete pDSP; }
 
 DSPBase::DSPBase(int inputBusCount, bool canProcessInPlace)
     : channelCount(2) // best guess

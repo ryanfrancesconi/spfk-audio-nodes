@@ -75,19 +75,19 @@ CF_EXTERN_C_BEGIN
 /// Replaces the node's whole automation with `lanes` against `mapping`, folded at each of `changes` in
 /// order; no lanes stops it. With `glides`, a parameter already automated glides from its running value
 /// over 20 ms; without, it starts on its curve. Copies everything it is given. Call from one thread only.
-void publishAutomationDSP(DSPRef pDSP, const DSPAutomationLane *lanes, long laneCount, TimelineMappingC mapping,
+void dspPublishAutomation(DSPRef pDSP, const DSPAutomationLane *lanes, long laneCount, TimelineMappingC mapping,
                           DSPAutomationAnchor anchor, const DSPRateChange *changes, long changeCount, bool glides);
 
 /// Frees snapshots the render thread has finished with. Call from the publishing thread.
-void drainRetiredAutomationDSP(DSPRef pDSP);
+void dspDrainRetiredAutomation(DSPRef pDSP);
 
 /// The value the parameter rendered on the last frame of the last block.
-AUValue renderedValueDSP(DSPRef pDSP, AUParameterAddress address);
+AUValue dspRenderedValue(DSPRef pDSP, AUParameterAddress address);
 
 /// The render clock as of the last block. From any thread.
-DSPRenderClock renderClockDSP(DSPRef pDSP);
+DSPRenderClock dspLastRenderClock(DSPRef pDSP);
 
 /// Whether the parameter is held by a touch gesture. From any thread.
-void setParameterTouchedDSP(DSPRef pDSP, AUParameterAddress address, bool touched);
+void dspSetParameterTouched(DSPRef pDSP, AUParameterAddress address, bool touched);
 
 CF_EXTERN_C_END

@@ -37,7 +37,7 @@ final class ChannelGainParameterThreadTests: TestCaseModel {
         let setter = Task.detached {
             guard let dsp = DSPRef(bitPattern: dspBits) else { return }
             for index in 0 ..< 20000 {
-                setParameterValueDSP(dsp, address, index.isMultiple(of: 2) ? 0.25 : 0.75)
+                dspSetParameterValue(dsp, address, index.isMultiple(of: 2) ? 0.25 : 0.75)
             }
         }
 

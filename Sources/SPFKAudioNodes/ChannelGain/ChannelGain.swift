@@ -85,7 +85,7 @@ public class ChannelGain: AudioEngineNodeAU, TypeDescribable {
     nonisolated(nonsending) public init(gain: AUValue = 1, gainRange: ClosedRange<AUValue> = ChannelGainParameter.defaultGainRange) async throws {
         audioComponentDescription = AudioComponentDescription(
             componentType: kAudioUnitType_Effect,
-            componentSubType: kSPFKSubTypeChannelGain,
+            componentSubType: kChannelGainSubType,
             componentManufacturer: kAudioUnitManufacturer_Spongefork,
             componentFlags: AudioComponentFlags.sandboxSafe.rawValue,
             componentFlagsMask: 0

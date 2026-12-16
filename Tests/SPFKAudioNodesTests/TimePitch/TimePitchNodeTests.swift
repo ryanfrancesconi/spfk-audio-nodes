@@ -32,7 +32,7 @@ final class TimePitchNodeTests: TestCaseModel {
             (.formantShift, -4), (.formantCorrection, 1), (.formantBase, 200),
         ]
         for (parameter, value) in expected {
-            #expect(getParameterValueDSP(dsp, parameter.rawValue) == value, "\(parameter)")
+            #expect(dspParameterValue(dsp, parameter.rawValue) == value, "\(parameter)")
         }
     }
 
@@ -42,7 +42,7 @@ final class TimePitchNodeTests: TestCaseModel {
         schedule(AUEventSampleTimeImmediate, 0, TimePitchParameter.rate.rawValue, 0.75)
 
         _ = try rig.render(frames: 512)
-        #expect(try getParameterValueDSP(dsp(rig.timePitch), TimePitchParameter.rate.rawValue) == 0.75)
+        #expect(try dspParameterValue(dsp(rig.timePitch), TimePitchParameter.rate.rawValue) == 0.75)
     }
 
     @Test func bypassPassesSamplesThroughExactly() async throws {

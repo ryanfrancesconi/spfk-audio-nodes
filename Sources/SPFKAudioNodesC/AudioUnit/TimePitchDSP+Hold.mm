@@ -3,11 +3,11 @@
 #include "TimePitchDSP.hpp"
 #include <cmath>
 
-double holdStartUntilSampleTimeTimePitchDSP(DSPRef pDSP, double sampleTime) {
+double timePitchDSPHoldStartUntilSampleTime(DSPRef pDSP, double sampleTime) {
     return static_cast<TimePitchDSP *>(pDSP)->holdStartUntilSampleTime(sampleTime);
 }
 
-void holdStartUntilHostTimeTimePitchDSP(DSPRef pDSP, uint64_t hostTime) {
+void timePitchDSPHoldStartUntilHostTime(DSPRef pDSP, uint64_t hostTime) {
     static_cast<TimePitchDSP *>(pDSP)->holdStartUntilHostTime(hostTime);
 }
 

@@ -6,19 +6,19 @@
 #include <cstring>
 #include <mach/mach_time.h>
 
-void setQualityTimePitchDSP(DSPRef pDSP, TimePitchDSPQuality quality) {
+void timePitchDSPSetQuality(DSPRef pDSP, TimePitchDSPQuality quality) {
     static_cast<TimePitchDSP *>(pDSP)->setQuality(quality);
 }
 
-double rateChangeDelayTimePitchDSP(DSPRef pDSP) { return static_cast<TimePitchDSP *>(pDSP)->rateChangeDelay(); }
+double timePitchDSPRateChangeDelay(DSPRef pDSP) { return static_cast<TimePitchDSP *>(pDSP)->rateChangeDelay(); }
 
-double latencyAtRateTimePitchDSP(DSPRef pDSP, double rate) {
+double timePitchDSPLatencyAtRate(DSPRef pDSP, double rate) {
     return static_cast<TimePitchDSP *>(pDSP)->latencyAtRate(rate);
 }
 
-int64_t inputFramesPulledTimePitchDSP(DSPRef pDSP) { return static_cast<TimePitchDSP *>(pDSP)->framesPulled(); }
+int64_t timePitchDSPInputFramesPulled(DSPRef pDSP) { return static_cast<TimePitchDSP *>(pDSP)->framesPulled(); }
 
-int64_t outputFramesSkippedTimePitchDSP(DSPRef pDSP) { return static_cast<TimePitchDSP *>(pDSP)->framesSkipped(); }
+int64_t timePitchDSPOutputFramesSkipped(DSPRef pDSP) { return static_cast<TimePitchDSP *>(pDSP)->framesSkipped(); }
 
 TimePitchDSP::TimePitchDSP() : DSPBase(1, false) {
     for (auto &value : parameterValues) value.store(0);

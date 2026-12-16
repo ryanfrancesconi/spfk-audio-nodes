@@ -43,7 +43,7 @@ extension SPFKAudioUnit {
 
             lanes.withUnsafeBufferPointer { lanes in
                 changes.withUnsafeBufferPointer { changes in
-                    publishAutomationDSP(
+                    dspPublishAutomation(
                         dsp, lanes.baseAddress, lanes.count, renderMapping, anchor, changes.baseAddress, changes.count, glides
                     )
                 }
@@ -57,20 +57,20 @@ extension SPFKAudioUnit {
             renderAnchor: 0, sourceAnchor: 0, rate: 1, direction: 1, loopStart: 0, loopEnd: 0, renderSampleRate: 1
         )
         let anchor = DSPAutomationAnchor(kind: .atAdoption, sampleTime: 0, hostTime: 0)
-        publishAutomationDSP(dsp, nil, 0, mapping, anchor, nil, 0, true)
+        dspPublishAutomation(dsp, nil, 0, mapping, anchor, nil, 0, true)
     }
 
     func renderClock() -> DSPRenderClock {
-        renderClockDSP(dsp)
+        dspLastRenderClock(dsp)
     }
 
     func setTouched(_ address: AUParameterAddress, _ touched: Bool) {
-        setParameterTouchedDSP(dsp, address, touched)
+        dspSetParameterTouched(dsp, address, touched)
     }
 
     /// The value `address` rendered on the last frame of the last block.
     func renderedValue(of address: AUParameterAddress) -> AUValue {
-        renderedValueDSP(dsp, address)
+        dspRenderedValue(dsp, address)
     }
 }
 

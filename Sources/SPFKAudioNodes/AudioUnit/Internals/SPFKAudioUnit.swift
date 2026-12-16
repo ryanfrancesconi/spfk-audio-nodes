@@ -31,7 +31,7 @@ open class SPFKAudioUnit: AUAudioUnit {
         }
 
         if let outputFormat = outputBusArray.first?.format {
-            allocateRenderResourcesDSP(dsp, outputFormat.channelCount, outputFormat.sampleRate, maximumFramesToRender)
+            dspAllocateRenderResources(dsp, outputFormat.channelCount, outputFormat.sampleRate, maximumFramesToRender)
         }
     }
 
@@ -41,7 +41,7 @@ open class SPFKAudioUnit: AUAudioUnit {
 
         for i in inputBusArray.indices {
             if let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: maximumFramesToRender) {
-                setBufferDSP(dsp, buffer.mutableAudioBufferList, i)
+                dspSetBuffer(dsp, buffer.mutableAudioBufferList, i)
                 internalBuffers.append(buffer)
             }
         }
@@ -50,13 +50,13 @@ open class SPFKAudioUnit: AUAudioUnit {
     /// Delllocate Render Resources
     override public func deallocateRenderResources() {
         super.deallocateRenderResources()
-        deallocateRenderResourcesDSP(dsp)
+        dspDeallocateRenderResources(dsp)
         internalBuffers = []
     }
 
     /// Reset the DSP
     override public func reset() {
-        resetDSP(dsp)
+        dspReset(dsp)
     }
 
     private lazy var _inputBusses: AUAudioUnitBusArray = .init(audioUnit: self, busType: .input, busses: inputBusArray)
@@ -67,7 +67,7 @@ open class SPFKAudioUnit: AUAudioUnit {
 
     /// Internal render block
     override public var internalRenderBlock: AUInternalRenderBlock {
-        internalRenderBlockDSP(dsp)
+        dspInternalRenderBlock(dsp)
     }
 
     private var _parameterTree: AUParameterTree?
@@ -79,11 +79,11 @@ open class SPFKAudioUnit: AUAudioUnit {
             _parameterTree = newValue
 
             _parameterTree?.implementorValueObserver = { [unowned self] parameter, value in
-                setParameterValueDSP(self.dsp, parameter.address, value)
+                dspSetParameterValue(self.dsp, parameter.address, value)
             }
 
             _parameterTree?.implementorValueProvider = { [unowned self] parameter in
-                getParameterValueDSP(self.dsp, parameter.address)
+                dspParameterValue(self.dsp, parameter.address)
             }
 
             _parameterTree?.implementorStringFromValueCallback = { _, valuePtr in
@@ -96,18 +96,18 @@ open class SPFKAudioUnit: AUAudioUnit {
 
     /// Whether the unit can process in place
     override public var canProcessInPlace: Bool {
-        canProcessInPlaceDSP(dsp)
+        dspCanProcessInPlace(dsp)
     }
 
     /// What the DSP reports: the time from input to output.
     override public var latency: TimeInterval {
-        latencySecondsDSP(dsp)
+        dspLatencySeconds(dsp)
     }
 
     /// Set in order to bypass processing
     override public var shouldBypassEffect: Bool {
-        get { getBypassDSP(dsp) }
-        set { setBypassDSP(dsp, newValue) }
+        get { dspIsBypassed(dsp) }
+        set { dspSetBypassed(dsp, newValue) }
     }
 
     // MARK: Lifecycle
@@ -125,7 +125,7 @@ open class SPFKAudioUnit: AUAudioUnit {
         options: AudioComponentInstantiationOptions = []
     ) throws {
         // Create pointer to C++ DSP code.
-        guard let dsp = createDSP(componentDescription.componentSubType) else {
+        guard let dsp = dspCreate(componentDescription.componentSubType) else {
             throw NSError(description: "Failed to create DSP for \(componentDescription)")
         }
 
@@ -145,7 +145,7 @@ open class SPFKAudioUnit: AUAudioUnit {
         inputBusArray.removeAll()
         outputBusArray.removeAll()
 
-        for _ in 0 ..< inputBusCountDSP(dsp) {
+        for _ in 0 ..< dspInputBusCount(dsp) {
             try inputBusArray.append(
                 AUAudioUnitBus(format: format)
             )
@@ -165,6 +165,6 @@ open class SPFKAudioUnit: AUAudioUnit {
     }
 
     deinit {
-        deleteDSP(dsp)
+        dspDestroy(dsp)
     }
 }

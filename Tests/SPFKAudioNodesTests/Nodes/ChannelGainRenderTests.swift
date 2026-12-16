@@ -64,7 +64,7 @@ final class ChannelGainRenderTests: TestCaseModel {
         let output = try await render(makeDC(frames: 4096), started: { channelGain in
             channelGain.leftGain = 0.25
             if let dsp = (channelGain.avAudioNode.auAudioUnit as? SPFKAudioUnit)?.dsp {
-                readBack = getParameterValueDSP(dsp, ChannelGainParameter.leftGain.rawValue)
+                readBack = dspParameterValue(dsp, ChannelGainParameter.leftGain.rawValue)
             }
         })
 

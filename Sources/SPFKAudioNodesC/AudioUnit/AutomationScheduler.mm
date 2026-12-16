@@ -11,7 +11,7 @@
 
 // MARK: - C entry points
 
-void publishAutomationDSP(DSPRef pDSP, const DSPAutomationLane *lanes, long laneCount, TimelineMappingC mapping,
+void dspPublishAutomation(DSPRef pDSP, const DSPAutomationLane *lanes, long laneCount, TimelineMappingC mapping,
                           DSPAutomationAnchor anchor, const DSPRateChange *changes, long changeCount, bool glides) {
     auto snapshot = new AutomationSnapshot{{}, mapping, anchor, {}, {}, glides};
     snapshot->lanes.reserve(laneCount);
@@ -32,13 +32,13 @@ void publishAutomationDSP(DSPRef pDSP, const DSPAutomationLane *lanes, long lane
     pDSP->automation.publish(snapshot);
 }
 
-void drainRetiredAutomationDSP(DSPRef pDSP) { pDSP->automation.drainRetired(); }
+void dspDrainRetiredAutomation(DSPRef pDSP) { pDSP->automation.drainRetired(); }
 
-AUValue renderedValueDSP(DSPRef pDSP, AUParameterAddress address) { return pDSP->automation.renderedValue(address); }
+AUValue dspRenderedValue(DSPRef pDSP, AUParameterAddress address) { return pDSP->automation.renderedValue(address); }
 
-DSPRenderClock renderClockDSP(DSPRef pDSP) { return pDSP->automation.renderClock(); }
+DSPRenderClock dspLastRenderClock(DSPRef pDSP) { return pDSP->automation.renderClock(); }
 
-void setParameterTouchedDSP(DSPRef pDSP, AUParameterAddress address, bool touched) {
+void dspSetParameterTouched(DSPRef pDSP, AUParameterAddress address, bool touched) {
     pDSP->automation.setTouched(address, touched);
 }
 

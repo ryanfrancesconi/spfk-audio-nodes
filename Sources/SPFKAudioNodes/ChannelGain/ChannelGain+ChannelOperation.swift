@@ -54,7 +54,7 @@ extension ChannelGain {
             // One store, so a render never plays half an operation. The parameter writes after it
             // keep the AU's parameter tree current; each lands a value the DSP already holds.
             if let dsp = (avAudioNode.auAudioUnit as? SPFKAudioUnit)?.dsp {
-                setOperationStateChannelGainDSP(dsp, state)
+                channelGainDSPSetOperationState(dsp, state)
             }
 
             mixToMono = state.mixToMono

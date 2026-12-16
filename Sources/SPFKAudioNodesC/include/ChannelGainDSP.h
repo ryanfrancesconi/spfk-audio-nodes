@@ -8,8 +8,8 @@
 
 // visible to swift
 
-/// The ChannelGain's `componentSubType`, which `createDSP` keys its DSP on.
-static const OSType kSPFKSubTypeChannelGain = 'chgn';
+/// The ChannelGain's `componentSubType`, which `dspCreate` keys its DSP on.
+static const OSType kChannelGainSubType = 'chgn';
 
 typedef NS_CLOSED_ENUM(AUParameterAddress, ChannelGainParameter) {
     ChannelGainParameterLeftGain,
@@ -34,6 +34,6 @@ typedef struct {
 
 CF_EXTERN_C_BEGIN
 
-void setOperationStateChannelGainDSP(DSPRef pDSP, ChannelGainOperationState state);
+void channelGainDSPSetOperationState(DSPRef pDSP, ChannelGainOperationState state);
 
 CF_EXTERN_C_END

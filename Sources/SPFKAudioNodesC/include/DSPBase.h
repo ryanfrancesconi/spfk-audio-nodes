@@ -13,29 +13,29 @@ CF_EXTERN_C_BEGIN
 typedef struct DSPBase *DSPRef;
 
 /// Creates the DSP for an AU `componentSubType`, or returns NULL for one with no DSP.
-DSPRef createDSP(OSType code);
+DSPRef dspCreate(OSType code);
 
-AUInternalRenderBlock internalRenderBlockDSP(DSPRef pDSP);
+AUInternalRenderBlock dspInternalRenderBlock(DSPRef pDSP);
 
-size_t inputBusCountDSP(DSPRef pDSP);
+size_t dspInputBusCount(DSPRef pDSP);
 
-bool canProcessInPlaceDSP(DSPRef pDSP);
+bool dspCanProcessInPlace(DSPRef pDSP);
 
-void setBufferDSP(DSPRef pDSP, AudioBufferList *buffer, size_t busIndex);
+void dspSetBuffer(DSPRef pDSP, AudioBufferList *buffer, size_t busIndex);
 
-void allocateRenderResourcesDSP(DSPRef pDSP, uint32_t channelCount, double sampleRate, uint32_t maximumFrames);
-void deallocateRenderResourcesDSP(DSPRef pDSP);
+void dspAllocateRenderResources(DSPRef pDSP, uint32_t channelCount, double sampleRate, uint32_t maximumFrames);
+void dspDeallocateRenderResources(DSPRef pDSP);
 
-void resetDSP(DSPRef pDSP);
+void dspReset(DSPRef pDSP);
 
-void setParameterValueDSP(DSPRef pDSP, AUParameterAddress address, AUValue value);
-AUValue getParameterValueDSP(DSPRef pDSP, AUParameterAddress address);
+void dspSetParameterValue(DSPRef pDSP, AUParameterAddress address, AUValue value);
+AUValue dspParameterValue(DSPRef pDSP, AUParameterAddress address);
 
-void setBypassDSP(DSPRef pDSP, bool bypassed);
-bool getBypassDSP(DSPRef pDSP);
+void dspSetBypassed(DSPRef pDSP, bool bypassed);
+bool dspIsBypassed(DSPRef pDSP);
 
-double latencySecondsDSP(DSPRef pDSP);
+double dspLatencySeconds(DSPRef pDSP);
 
-void deleteDSP(DSPRef pDSP);
+void dspDestroy(DSPRef pDSP);
 
 CF_EXTERN_C_END

@@ -57,7 +57,7 @@ public class TimePitch: AudioEngineNodeAU, TypeDescribable {
     nonisolated(nonsending) public init() async throws {
         audioComponentDescription = AudioComponentDescription(
             componentType: kAudioUnitType_Effect,
-            componentSubType: kSPFKSubTypeTimePitch,
+            componentSubType: kTimePitchSubType,
             componentManufacturer: kAudioUnitManufacturer_Spongefork,
             componentFlags: AudioComponentFlags.sandboxSafe.rawValue,
             componentFlagsMask: 0
@@ -97,14 +97,14 @@ public class TimePitch: AudioEngineNodeAU, TypeDescribable {
     public func setQuality(_ quality: TimePitchQuality) {
         self.quality = quality
         guard let dsp else { return }
-        setQualityTimePitchDSP(dsp, quality == .efficient ? .efficient : .best)
+        timePitchDSPSetQuality(dsp, quality == .efficient ? .efficient : .best)
     }
 
     /// The time from a source frame entering to its being heard, at a constant `rate`. 0 before
     /// render resources exist.
     public func latency(atRate rate: Double) -> TimeInterval {
         guard let dsp else { return 0 }
-        return latencyAtRateTimePitchDSP(dsp, rate)
+        return timePitchDSPLatencyAtRate(dsp, rate)
     }
 
     /// How long after the block that applies a new rate the change is heard, as one step: material
@@ -112,7 +112,7 @@ public class TimePitch: AudioEngineNodeAU, TypeDescribable {
     /// midpoint would. 0 before render resources exist.
     public var rateChangeDelay: TimeInterval {
         guard let dsp else { return 0 }
-        return rateChangeDelayTimePitchDSP(dsp)
+        return timePitchDSPRateChangeDelay(dsp)
     }
 
     /// Starts the node at `sampleTime`, an output sample time: silence until then, and from then
@@ -121,25 +121,25 @@ public class TimePitch: AudioEngineNodeAU, TypeDescribable {
     /// past starts at the next block.
     public func holdStart(untilSampleTime sampleTime: AVAudioFramePosition) -> AVAudioFramePosition? {
         guard let dsp else { return nil }
-        return AVAudioFramePosition(holdStartUntilSampleTimeTimePitchDSP(dsp, Double(sampleTime)))
+        return AVAudioFramePosition(timePitchDSPHoldStartUntilSampleTime(dsp, Double(sampleTime)))
     }
 
     /// As ``holdStart(untilSampleTime:)``, at a host time. A player feeding the node is started at
     /// the same host time, after this call.
     public func holdStart(untilHostTime hostTime: UInt64) {
         guard let dsp else { return }
-        holdStartUntilHostTimeTimePitchDSP(dsp, hostTime)
+        timePitchDSPHoldStartUntilHostTime(dsp, hostTime)
     }
 
     /// Every input frame pulled since render resources were allocated.
     var inputFramesPulled: Int64 {
         guard let dsp else { return 0 }
-        return inputFramesPulledTimePitchDSP(dsp)
+        return timePitchDSPInputFramesPulled(dsp)
     }
 
     /// Every output frame the device skipped, as after an overload, since render resources were allocated.
     var outputFramesSkipped: Int64 {
         guard let dsp else { return 0 }
-        return outputFramesSkippedTimePitchDSP(dsp)
+        return timePitchDSPOutputFramesSkipped(dsp)
     }
 }

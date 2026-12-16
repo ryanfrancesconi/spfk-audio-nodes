@@ -3,7 +3,7 @@
 #include "ChannelGainDSP.hpp"
 #include <cstring>
 
-void setOperationStateChannelGainDSP(DSPRef pDSP, ChannelGainOperationState state) {
+void channelGainDSPSetOperationState(DSPRef pDSP, ChannelGainOperationState state) {
     static_cast<ChannelGainDSP *>(pDSP)->setOperationState(state);
 }
 
