@@ -7,7 +7,7 @@
 #include <atomic>
 #include <vector>
 
-#include "AutomationDSP.h"
+#include "DSPAutomation.h"
 
 class ParameterRamper;
 
