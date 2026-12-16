@@ -79,12 +79,12 @@ final class TimePitchPreviewTests: TestCaseModel {
         let source = TimePitchRig.channels(input)
 
         for split in [false, true] {
-            let kernel = try #require(TimePitchKernelCreate(2, sampleRate, 512, TimePitchKernelQualityBest, split))
-            defer { TimePitchKernelDestroy(kernel) }
-            TimePitchKernelSetTargets(kernel, rate, 1)
-            TimePitchKernelReset(kernel)
+            let kernel = try #require(timePitchKernelCreate(2, sampleRate, 512, TimePitchKernelQualityBest, split))
+            defer { timePitchKernelDestroy(kernel) }
+            timePitchKernelSetTargets(kernel, rate, 1)
+            timePitchKernelReset(kernel)
 
-            let latencyFrames = Int((TimePitchKernelLatencySeconds(kernel, rate) * sampleRate).rounded())
+            let latencyFrames = Int((timePitchKernelLatencySeconds(kernel, rate) * sampleRate).rounded())
             let total = reference[0].count + latencyFrames + 4800
             var left = [Float](repeating: 0, count: total)
             var right = [Float](repeating: 0, count: total)
@@ -92,7 +92,7 @@ final class TimePitchPreviewTests: TestCaseModel {
 
             for start in stride(from: 0, to: total, by: 512) {
                 let frames = UInt32(min(512, total - start))
-                let needed = Int(TimePitchKernelInputFramesNeeded(kernel, frames))
+                let needed = Int(timePitchKernelInputFramesNeeded(kernel, frames))
                 let block = (0 ..< 2).map { c in (0 ..< needed).map { read + $0 < source[c].count ? source[c][read + $0] : 0 } }
                 read += needed
                 block[0].withUnsafeBufferPointer { inLeft in
@@ -101,7 +101,7 @@ final class TimePitchPreviewTests: TestCaseModel {
                             right.withUnsafeMutableBufferPointer { outRight in
                                 let inputs: [UnsafePointer<Float>?] = [inLeft.baseAddress, inRight.baseAddress]
                                 let outputs: [UnsafeMutablePointer<Float>?] = [outLeft.baseAddress! + start, outRight.baseAddress! + start]
-                                _ = TimePitchKernelProcess(kernel, inputs, UInt32(needed), outputs, frames)
+                                _ = timePitchKernelProcess(kernel, inputs, UInt32(needed), outputs, frames)
                             }
                         }
                     }

@@ -51,30 +51,30 @@ void TimePitchDSP::startRamp(const AUParameterEvent &event) { setParameter(event
 void TimePitchDSP::pushParameters(TimePitchKernelRef target) {
     auto value = [this](TimePitchParameter address) { return double(parameterValues[address].load(std::memory_order_relaxed)); };
 
-    TimePitchKernelSetTargets(target, value(TimePitchParameterRate),
+    timePitchKernelSetTargets(target, value(TimePitchParameterRate),
                               std::pow(2.0, value(TimePitchParameterPitchCents) / 1200.0));
-    TimePitchKernelSetTimbre(target, value(TimePitchParameterTonalityLimit), value(TimePitchParameterFormantShift),
+    timePitchKernelSetTimbre(target, value(TimePitchParameterTonalityLimit), value(TimePitchParameterFormantShift),
                              value(TimePitchParameterFormantCorrection) > 0.5, value(TimePitchParameterFormantBase));
 }
 
 // MARK: - Kernels
 
 TimePitchKernelRef TimePitchDSP::makeKernel(TimePitchDSPQuality kernelQuality) {
-    auto kernelRef = TimePitchKernelCreate(uint32_t(channelCount), sampleRate, maximumFrames,
+    auto kernelRef = timePitchKernelCreate(uint32_t(channelCount), sampleRate, maximumFrames,
                                            kernelQuality == TimePitchDSPQualityEfficient ? TimePitchKernelQualityEfficient
                                                                                          : TimePitchKernelQualityBest,
                                            /* live */ true);
     if (kernelRef) {
         pushParameters(kernelRef);
         // A new kernel would otherwise ramp from rate 1 to its first target.
-        TimePitchKernelReset(kernelRef);
+        timePitchKernelReset(kernelRef);
     }
     return kernelRef;
 }
 
 void TimePitchDSP::freeKernels() {
     for (auto *slot : {&kernel, &pendingKernel, &retiredKernel}) {
-        if (auto kernelRef = slot->exchange(nullptr)) TimePitchKernelDestroy(kernelRef);
+        if (auto kernelRef = slot->exchange(nullptr)) timePitchKernelDestroy(kernelRef);
     }
 }
 
@@ -83,14 +83,14 @@ void TimePitchDSP::setQuality(TimePitchDSPQuality newQuality) {
     if (!isInitialized || maximumFrames == 0) return;
 
     // Each post is consumed at most once, so draining here keeps the retired slot to one kernel.
-    if (auto retired = retiredKernel.exchange(nullptr)) TimePitchKernelDestroy(retired);
+    if (auto retired = retiredKernel.exchange(nullptr)) timePitchKernelDestroy(retired);
 
-    if (auto superseded = pendingKernel.exchange(makeKernel(newQuality))) TimePitchKernelDestroy(superseded);
+    if (auto superseded = pendingKernel.exchange(makeKernel(newQuality))) timePitchKernelDestroy(superseded);
 }
 
 double TimePitchDSP::latencyAtRate(double rate) {
     auto kernelRef = kernel.load(std::memory_order_acquire);
-    return kernelRef ? TimePitchKernelLatencySeconds(kernelRef, rate) : 0;
+    return kernelRef ? timePitchKernelLatencySeconds(kernelRef, rate) : 0;
 }
 
 double TimePitchDSP::rateChangeDelay() {
@@ -99,7 +99,7 @@ double TimePitchDSP::rateChangeDelay() {
 
     // Material pulled after the change is heard an output latency later, and a linear ramp lands
     // where a step at its midpoint would.
-    return double(TimePitchKernelOutputLatencyFrames(kernelRef)) / sampleRate + kTimePitchRateRampSeconds / 2;
+    return double(timePitchKernelOutputLatencyFrames(kernelRef)) / sampleRate + kTimePitchRateRampSeconds / 2;
 }
 
 double TimePitchDSP::latencySeconds() {
@@ -144,7 +144,7 @@ void TimePitchDSP::deinit() {
 }
 
 void TimePitchDSP::reset() {
-    if (auto kernelRef = kernel.load(std::memory_order_acquire)) TimePitchKernelReset(kernelRef);
+    if (auto kernelRef = kernel.load(std::memory_order_acquire)) timePitchKernelReset(kernelRef);
 }
 
 // MARK: - Render
@@ -194,7 +194,7 @@ AUAudioUnitStatus TimePitchDSP::skipInput(const AudioTimeStamp *timestamp, doubl
         if (const AUAudioUnitStatus status = pull(timestamp, frames, pullInputBlock); status != noErr) return status;
         remaining -= frames;
     }
-    if (running) TimePitchKernelReset(kernelRef);
+    if (running) timePitchKernelReset(kernelRef);
     return noErr;
 }
 
@@ -225,7 +225,7 @@ AUAudioUnitStatus TimePitchDSP::render(AudioUnitRenderActionFlags *actionFlags, 
     const bool bypassed = isBypassed;
     if (bypassed != wasBypassed) {
         wasBypassed = bypassed;
-        TimePitchKernelReset(kernelRef);
+        timePitchKernelReset(kernelRef);
     }
 
     if (!hasInputTime) {
@@ -257,14 +257,14 @@ AUAudioUnitStatus TimePitchDSP::render(AudioUnitRenderActionFlags *actionFlags, 
         publishedOutputTime.store(timestamp->mSampleTime + frameCount, std::memory_order_release);
         return noErr;
     }
-    if (held) TimePitchKernelReset(kernelRef);
+    if (held) timePitchKernelReset(kernelRef);
 
     AudioTimeStamp renderTimestamp = *timestamp;
     renderTimestamp.mSampleTime += offset;
     renderTimestamp.mHostTime += uint64_t(std::llround(offset / sampleRate * hostTicksPerSecond));
     const AUAudioFrameCount renderFrames = frameCount - offset;
 
-    const AUAudioFrameCount inputFrames = bypassed ? renderFrames : TimePitchKernelInputFramesNeeded(kernelRef, renderFrames);
+    const AUAudioFrameCount inputFrames = bypassed ? renderFrames : timePitchKernelInputFramesNeeded(kernelRef, renderFrames);
     if (inputFrames > inputCapacity) return kAudioUnitErr_TooManyFramesToProcess;
 
     if (const AUAudioUnitStatus status = pull(&renderTimestamp, inputFrames, pullInputBlock); status != noErr) {
@@ -296,6 +296,6 @@ AUAudioUnitStatus TimePitchDSP::render(AudioUnitRenderActionFlags *actionFlags, 
         if (!pointer) return kAudioUnitErr_InvalidParameter;
     }
 
-    TimePitchKernelProcess(kernelRef, inputPointers.data(), inputFrames, outputPointers.data(), renderFrames);
+    timePitchKernelProcess(kernelRef, inputPointers.data(), inputFrames, outputPointers.data(), renderFrames);
     return noErr;
 }
