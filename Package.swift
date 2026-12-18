@@ -20,6 +20,7 @@ let package = Package(
         .package(url: "https://github.com/ryanfrancesconi/spfk-utils", from: "1.6.1"),
         .package(url: "https://github.com/ryanfrancesconi/spfk-base", from: "1.19.1"),
         .package(url: "https://github.com/ryanfrancesconi/spfk-testing", from: "1.1.0"),
+        .package(url: "https://github.com/apple/swift-numerics", from: "1.1.1"),
     ],
     targets: [
         .target(
@@ -56,6 +57,7 @@ let package = Package(
                 .product(name: "SPFKTempo", package: "spfk-tempo"),
                 .product(name: "SPFKTesting", package: "spfk-testing"),
                 .product(name: "SPFKBaseTesting", package: "spfk-base"),
+                .product(name: "Numerics", package: "swift-numerics"),
             ],
         ),
     ],
