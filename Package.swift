@@ -18,6 +18,7 @@ let package = Package(
         .package(url: "https://github.com/ryanfrancesconi/spfk-au-host", from: "1.2.3"),
         .package(url: "https://github.com/ryanfrancesconi/spfk-tempo", from: "1.2.5"),
         .package(url: "https://github.com/ryanfrancesconi/spfk-utils", from: "1.6.1"),
+        .package(url: "https://github.com/ryanfrancesconi/spfk-base", from: "1.19.1"),
         .package(url: "https://github.com/ryanfrancesconi/spfk-testing", from: "1.1.0"),
     ],
     targets: [
@@ -54,6 +55,7 @@ let package = Package(
                 .targetItem(name: "SPFKAudioNodesC", condition: nil),
                 .product(name: "SPFKTempo", package: "spfk-tempo"),
                 .product(name: "SPFKTesting", package: "spfk-testing"),
+                .product(name: "SPFKBaseTesting", package: "spfk-base"),
             ],
         ),
     ],

@@ -5,6 +5,7 @@ import Foundation
 import SPFKAudioBase
 import SPFKAudioNodesC
 import SPFKBase
+import SPFKBaseTesting
 import SPFKTesting
 import Testing
 
