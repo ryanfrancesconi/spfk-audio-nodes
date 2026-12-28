@@ -176,6 +176,28 @@ final class FilePlayerCompletionTests: TestCaseModel {
         #expect(count.withLock { $0 } == 1)
     }
 
+    /// The file delivers fewer frames than it declares, which the node answers by calling a segment
+    /// played back while sound is still playing.
+    @Test func aFileThatEndsShortReportsNoEarlierThanItsEnd() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mov")
+        try FileManager.default.copyItem(at: TestBundleResources.shared.sample_timecode_mov, to: url)
+        let rig = try makeRig(url: url)
+
+        defer { teardown(rig, url) }
+
+        let duration = try #require(rig.player.duration)
+        let completed = OSAllocatedUnfairLock<Date?>(initialState: nil)
+
+        try rig.player.schedule { completed.withLock { $0 = Date() } }
+        let started = Date()
+        try rig.player.play()
+
+        try await wait { completed.withLock { $0 } != nil }
+        let end = try #require(completed.withLock { $0 }, "the run never reported completion")
+
+        #expect(end.timeIntervalSince(started) >= duration)
+    }
+
     /// A repeat belongs to the run it repeats, so its completion is that run's and is delivered.
     ///
     /// This is what fails if a run is begun for every scheduled segment rather than for every run.

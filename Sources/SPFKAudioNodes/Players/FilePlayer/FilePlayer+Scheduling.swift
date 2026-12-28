@@ -108,26 +108,56 @@ extension FilePlayer {
 
         let frameCount = AVAudioFrameCount(totalFrames)
 
+        // **Captures the fence, not the player.** A strong reference taken inside a completion
+        // handler - including the transient one `guard let self` creates - can be the last one,
+        // and releasing it deallocates the node from inside its own callback queue, where the
+        // dealloc's `Stop` dispatches synchronously to that same queue. `stop()` and a superseding
+        // `schedule` both bump the run before the node fires the callbacks they supersede.
+        let completionHandler: @Sendable (AVAudioPlayerNodeCompletionCallbackType) -> Void = { [runState, onComplete] _ in
+            guard let onComplete, runState.withLock({ $0 }) == run else { return }
+
+            onComplete()
+        }
+
+        // The node reports a segment played back early when the file delivers fewer frames than it
+        // declares, so a run reports from a buffer queued behind it. A repeat does not: the frame
+        // would add up in a loop, and an early report only queues the next pass sooner.
+        let tail = audioTime != nil && onComplete != nil ? makeSilentFrame() : nil
+
         playerNode.scheduleSegment(
             audioFile,
             startingFrame: startFrame,
             frameCount: frameCount,
             at: audioTime,
             completionCallbackType: .dataPlayedBack,
-            // **Captures the fence, not the player.** A strong reference taken inside a completion
-            // handler - including the transient one `guard let self` creates - can be the last one,
-            // and releasing it deallocates the node from inside its own callback queue, where the
-            // dealloc's `Stop` dispatches synchronously to that same queue. The run answers what the
-            // armed latch used to: `stop()` and a superseding `schedule` both bump it before the
-            // node fires the callbacks they supersede.
-            completionHandler: { [runState, onComplete] _ in
-                guard let onComplete, runState.withLock({ $0 }) == run else { return }
-
-                onComplete()
-            }
+            completionHandler: tail == nil ? completionHandler : nil
         )
 
+        if let tail {
+            playerNode.scheduleBuffer(
+                tail,
+                at: nil,
+                completionCallbackType: .dataPlayedBack,
+                completionHandler: completionHandler
+            )
+        }
+
         playerNode.prepare(withFrameCount: frameCount)
+    }
+
+    /// One frame of silence in the node's output format, the only one it takes a buffer in.
+    private func makeSilentFrame() -> AVAudioPCMBuffer? {
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: playerNode.outputFormat(forBus: 0), frameCapacity: 1),
+              let channels = buffer.floatChannelData
+        else { return nil }
+
+        buffer.frameLength = 1
+
+        for channel in 0 ..< Int(buffer.format.channelCount) {
+            channels[channel][0] = 0
+        }
+
+        return buffer
     }
 
     // MARK: - Helpers
