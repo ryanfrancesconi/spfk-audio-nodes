@@ -193,7 +193,7 @@ extension StreamPlayer {
 
         // The whole range fit in the prefill: a feed is still needed for a repeat queued during it.
         let needsFeed = feedState.withLock { state -> Bool in
-            guard hasMoreToFeed || state.pendingRepeats > 0 else {
+            guard hasMoreToFeed || state.pendingRepeats.isNotEmpty else {
                 state.isFeeding = false
                 return false
             }
@@ -213,6 +213,7 @@ extension StreamPlayer {
         try await run.source.seek(toFrame: startFrame)
 
         framesRemaining = frames
+        passCompletion = run.onComplete
 
         for _ in 0 ..< Self.prefillBuffers {
             guard try await scheduleNextBuffer(run) else { break }
@@ -245,12 +246,17 @@ extension StreamPlayer {
             throw NSError(file: #file, function: #function, description: "invalid repeat range \(start)...\(end)")
         }
 
+        let startFrame = AVAudioFramePosition(start * sampleRate)
+        let pass = Repeat(
+            startFrame: startFrame,
+            frameCount: AVAudioFramePosition(end * sampleRate) - startFrame,
+            onComplete: onComplete
+        )
+
         let shouldStart = feedState.withLock { state -> Bool in
             guard state.generation == run.generation else { return false }
 
-            state.repeatStartFrame = AVAudioFramePosition(start * sampleRate)
-            state.repeatRangeFrames = AVAudioFramePosition(end * sampleRate) - AVAudioFramePosition(start * sampleRate)
-            state.pendingRepeats += 1
+            state.pendingRepeats.append(pass)
 
             guard state.isFeeding == false else { return false }
 

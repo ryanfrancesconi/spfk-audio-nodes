@@ -40,6 +40,7 @@ extension StreamPlayer {
         /// mistaken for the current one's.
         var generation: Int = 0
 
+        /// Buffers the node has yet to consume, each pass's last one aside.
         var buffersInFlight: Int = 0
 
         /// Yielded to by each buffer's completion handler, awaited by the feed loop.
@@ -48,14 +49,8 @@ extension StreamPlayer {
         /// while `stop` finishes it from the caller's.
         var signal: AsyncStream<Void>.Continuation?
 
-        /// Passes over the range still to be made, beyond the one under way.
-        var pendingRepeats: Int = 0
-
-        /// What a repeat plays. Not the run's own range: playback can begin inside a loop, and that
-        /// first partial pass is not what repeats. Held here rather than on `Run` because the feed
-        /// task is already holding a `Run` by value when the range is stated.
-        var repeatStartFrame: AVAudioFramePosition = 0
-        var repeatRangeFrames: AVAudioFramePosition = 0
+        /// Passes still to be made, beyond the one under way.
+        var pendingRepeats: [Repeat] = []
 
         /// Whether a feed task is live. A repeat queued after the range drained has to start one.
         var isFeeding = false
@@ -74,9 +69,7 @@ extension StreamPlayer {
             signal?.finish()
             signal = newSignal
 
-            pendingRepeats = 0
-            repeatStartFrame = 0
-            repeatRangeFrames = 0
+            pendingRepeats.removeAll()
 
             // The outgoing task clears this only for its own generation, which has just moved, so
             // a superseded run would otherwise leave it set with nothing feeding - and
@@ -87,21 +80,35 @@ extension StreamPlayer {
         }
     }
 
+    /// One queued pass. It states its own range: playback can begin inside a loop, and that first
+    /// partial pass is not what repeats.
+    struct Repeat: Sendable {
+        let startFrame: AVAudioFramePosition
+        let frameCount: AVAudioFramePosition
+        let onComplete: (@Sendable () -> Void)?
+    }
+
     func startFeeding(_ run: Run, signals: AsyncStream<Void>) {
         feedState.withLock { $0.isFeeding = true }
 
         feedTask = Task(priority: .userInitiated) { @concurrent [weak self] in
             await self?.feed(run, signals: signals)
-
-            // Only this run's task may clear the flag. A superseded one exiting after a newer run
-            // started would otherwise report the live feed as idle, and `enqueueRepeat` would
-            // start a second task against a source that allows exactly one consumer.
-            self?.feedState.withLock { state in
-                guard state.generation == run.generation else { return }
-
-                state.isFeeding = false
-            }
         }
+    }
+
+    /// Ends a feed whose source failed.
+    private func failFeeding(_ run: Run, _ error: any Error) {
+        // Only this run's task may clear the flag. A superseded one exiting after a newer run
+        // started would otherwise report the live feed as idle, and `enqueueRepeat` would
+        // start a second task against a source that allows exactly one consumer.
+        feedState.withLock { state in
+            guard state.generation == run.generation else { return }
+
+            state.isFeeding = false
+        }
+
+        run.signal.finish()
+        run.eventHandler?(.failed(error))
     }
 
     /// What one scheduling run needs, so the feed task takes a single `Sendable` value rather than
@@ -137,24 +144,30 @@ extension StreamPlayer {
             guard state.generation == run.generation else { return }
 
             if framesRemaining <= 0 {
-                let next = feedState.withLock { pending -> (AVAudioFramePosition, AVAudioFramePosition)? in
-                    guard pending.pendingRepeats > 0 else { return nil }
+                // One critical section for finding nothing and going idle: a repeat queued between
+                // the two would be left to a feed that is exiting.
+                let next = feedState.withLock { state -> Repeat? in
+                    guard state.generation == run.generation else { return nil }
 
-                    pending.pendingRepeats -= 1
-                    return (pending.repeatStartFrame, pending.repeatRangeFrames)
+                    guard state.pendingRepeats.isNotEmpty else {
+                        state.isFeeding = false
+                        return nil
+                    }
+
+                    return state.pendingRepeats.removeFirst()
                 }
 
-                guard let (repeatStart, repeatFrames) = next else { return }
+                guard let next else { return }
 
                 do {
-                    try await run.source.seek(toFrame: repeatStart)
+                    try await run.source.seek(toFrame: next.startFrame)
                 } catch {
-                    run.signal.finish()
-                    run.eventHandler?(.failed(error))
+                    failFeeding(run, error)
                     return
                 }
 
-                framesRemaining = repeatFrames
+                framesRemaining = next.frameCount
+                passCompletion = next.onComplete
             }
 
             guard state.buffersInFlight < Self.targetBuffersInFlight else {
@@ -165,13 +178,11 @@ extension StreamPlayer {
             }
 
             do {
-                guard try await scheduleNextBuffer(run) else { return }
-
+                try await scheduleNextBuffer(run)
             } catch {
                 // Minutes into a file, with the caller long since returned from `schedule` - the
                 // only way to say so is the event handler.
-                run.signal.finish()
-                run.eventHandler?(.failed(error))
+                failFeeding(run, error)
                 return
             }
         }
@@ -179,7 +190,7 @@ extension StreamPlayer {
 
     /// Decodes one chunk and hands it to the node.
     ///
-    /// - Returns: `false` when the run is finished - either the range is spent or the source ended
+    /// - Returns: `false` when the pass is finished - either the range is spent or the source ended
     ///   inside it, which is ordinary: a container states a segment length, not a track length.
     ///
     /// The one place a buffer is created and scheduled, so the prefill and the feed task cannot
@@ -203,11 +214,9 @@ extension StreamPlayer {
         guard feedState.withLock({ $0.generation }) == run.generation else { return false }
 
         guard written > 0 else {
-            // The source ended on a buffer boundary, so the short read below never came. Nothing to
-            // schedule, but a queued repeat still has to be taken.
+            // The source ended on a buffer boundary, so the short read below never came.
             framesRemaining = 0
-
-            return feedState.withLock { $0.pendingRepeats > 0 }
+            return false
         }
 
         framesRemaining -= AVAudioFramePosition(written)
@@ -225,15 +234,15 @@ extension StreamPlayer {
         let at = runAnchor
         runAnchor = nil
 
-        feedState.withLock { $0.buffersInFlight += 1 }
-
         let generation = run.generation
         let isLast = framesRemaining <= 0
 
         if isLast {
             // `.dataPlayedBack` rather than `.dataConsumed`: completion means the audience has
-            // heard it, where consumption only means the node has read it out of the buffer.
-            let onComplete = run.onComplete
+            // heard it, where consumption only means the node has read it out of the buffer. That
+            // report never comes offline, so this buffer is not counted in flight.
+            let onComplete = passCompletion
+            passCompletion = nil
 
             // **Captures the lock, not the player.** A completion handler runs on the node's own
             // serial callback queue, and a strong reference taken there - including the transient
@@ -247,10 +256,10 @@ extension StreamPlayer {
                 onComplete?()
             }
 
-            // Keep going when another pass is queued; the loop's own check seeks back and refills
-            // `framesRemaining`. Returning false here would end the run mid-loop.
-            return feedState.withLock { $0.pendingRepeats > 0 }
+            return false
         }
+
+        feedState.withLock { $0.buffersInFlight += 1 }
 
         let signal = run.signal
 

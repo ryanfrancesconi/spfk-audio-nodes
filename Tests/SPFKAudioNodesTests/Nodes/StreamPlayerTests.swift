@@ -629,6 +629,32 @@ final class StreamPlayerTests: TestCaseModel {
         }
     }
 
+    /// More passes than the feed keeps buffers in flight, so a pass that never gives its lead back
+    /// runs the loop dry.
+    @Test func aLongLoopNeverRunsDry() async throws {
+        let rate: Double = 44100
+        let source = RampSource(sampleRate: rate, frames: AVAudioFramePosition(rate * 4))
+        let rig = try await makeRig(source: source, duration: 4)
+
+        // Three buffers a pass.
+        let loop: TimeInterval = 0.4
+        let loopFrames = Int(loop * rate)
+        let passes = StreamPlayer.targetBuffersInFlight * 2
+
+        try await rig.player.schedule(from: 0, to: loop)
+        // One more than is heard, since a seek into the next pass is what shows a pass is queued.
+        for _ in 0 ..< passes { try rig.player.enqueueRepeat() }
+        try rig.player.play()
+
+        for pass in 0 ..< passes {
+            try await waitUntil("pass \(pass) to be queued") { source.seekCount > pass + 1 }
+
+            let samples = try render(rig, frameCount: AVAudioFrameCount(loopFrames))
+            try #require(samples.count == loopFrames)
+            #expect(samples[0] == 0 && samples[loopFrames - 1] == Float(loopFrames - 1), "pass \(pass) is not the range")
+        }
+    }
+
     /// A repeat queued after the range has drained has to restart the feed, not land on a task that
     /// already exited.
     @Test func repeatsAfterTheRangeHasDrained() async throws {

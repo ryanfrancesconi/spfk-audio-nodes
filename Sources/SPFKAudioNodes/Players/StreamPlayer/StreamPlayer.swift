@@ -52,6 +52,9 @@ open class StreamPlayer: AudioEngineNodeAU, Mixable, @unchecked Sendable {
     /// Frames of the current range still to be scheduled. Touched only by the feed task.
     var framesRemaining: AVAudioFramePosition = 0
 
+    /// What the current pass reports when it has been heard. Touched only by the feed task.
+    var passCompletion: (@Sendable () -> Void)?
+
     /// The current run's start time, until the first buffer takes it - after which the rest queue
     /// behind with `at: nil`.
     ///
