@@ -19,10 +19,6 @@ import Testing
         func performGraphWork(_ work: @Sendable () throws -> Void) async throws {
             try work()
         }
-
-        var availableAudioUnitComponents: [AVAudioUnitComponent]? { [] }
-
-        var audioUnitManufacturerCollection: [AudioUnitManufacturerCollection] { [] }
     }
 
     @Test func theTrackAndItsHostAreFreedTogether() async throws {

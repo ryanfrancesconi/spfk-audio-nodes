@@ -61,24 +61,6 @@ extension AudioTrack: @preconcurrency AudioUnitChainDelegate {
     public func audioUnitChain(_ audioUnitChain: AudioUnitChain, event: AudioUnitChainEvent) async {
         await delegate?.audioUnitChain(audioUnitChain, event: event)
     }
-
-    public var availableAudioUnitComponents: [AVAudioUnitComponent]? {
-        guard let delegate else {
-            assertionFailure("delegate is nil")
-            return []
-        }
-
-        return delegate.availableAudioUnitComponents
-    }
-
-    public var audioUnitManufacturerCollection: [AudioUnitManufacturerCollection] {
-        guard let delegate else {
-            assertionFailure("delegate is nil")
-            return []
-        }
-
-        return delegate.audioUnitManufacturerCollection
-    }
 }
 
 extension AudioTrack: @preconcurrency AudioEngineNode {
