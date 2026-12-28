@@ -84,6 +84,50 @@ final class MetronomeHostTimeStartTests: TestCaseModel {
         #expect(abs(((firstSound ?? .infinity) - firstDue) * 1000) < 0.2)
     }
 
+    /// A loop wrap reported before it is heard: the clicks still due come first.
+    @Test func aPlayingMetronomeRunsOnUntilItsNewStart() async throws {
+        let engine = AVAudioEngine()
+        let sampleRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
+        let soundSet = try MetronomeSoundSet.drums()
+        let metronome = Metronome(soundSet: soundSet, sampleRate: sampleRate)
+        metronome.bpm = Bpm(120)
+
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2))
+        engine.attach(metronome.sourceNode)
+        engine.connect(metronome.sourceNode, to: engine.mainMixerNode, format: format)
+        engine.mainMixerNode.outputVolume = 0
+
+        let capture = Locked<[(hostTime: UInt64, samples: [Float])]>([])
+        metronome.sourceNode.installTap(onBus: 0, bufferSize: 512, format: format) { buffer, time in
+            guard time.isHostTimeValid, let data = buffer.floatChannelData else { return }
+            capture.append((time.hostTime, Array(UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength)))))
+        }
+
+        try engine.start()
+        defer {
+            metronome.sourceNode.removeTap(onBus: 0)
+            engine.stop()
+        }
+
+        let threshold: Float = 0.05
+        let onset = try Double(#require(Self.firstIndex(above: threshold, in: soundSet.beat))) / sampleRate
+        let start = AVAudioTime.seconds(forHostTime: mach_absolute_time()) + 0.3
+        metronome.play(fromBeat: 1, atHostTime: AVAudioTime.hostTime(forSeconds: start))
+
+        // Beat 2 is due at 0.5 s, after the call and before the new start at 0.75 s.
+        try await Task.sleep(for: .seconds(0.6))
+        metronome.play(fromBeat: 1, atHostTime: AVAudioTime.hostTime(forSeconds: start + 0.75))
+        try await Task.sleep(for: .seconds(1))
+        metronome.stop()
+
+        let blocks = capture.value
+        let deviations = [0, 0.5, 0.75, 1.25].map { offset in
+            Self.firstOnset(in: blocks, above: threshold, near: start + offset + onset, within: 0.05, sampleRate: sampleRate)
+                .map { ($0 - start - offset - onset) * 1000 } ?? .infinity
+        }
+        #expect(deviations.allSatisfy { abs($0) < 0.2 }, "ms off: \(deviations)")
+    }
+
     private static func firstIndex(above threshold: Float, in buffer: AVAudioPCMBuffer) -> Int? {
         guard let data = buffer.floatChannelData else { return nil }
         return (0 ..< Int(buffer.frameLength)).first { abs(data[0][$0]) > threshold }

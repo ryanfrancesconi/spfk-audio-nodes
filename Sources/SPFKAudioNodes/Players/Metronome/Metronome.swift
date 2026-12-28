@@ -38,8 +38,15 @@ public final class Metronome: Sendable {
         var isMuted: Bool = false
         var isPlaying: Bool = false
         var samplePosition: Int64 = 0
-        /// The host time `samplePosition` is heard at, until the render that reaches it.
-        var startHostTime: UInt64?
+        /// A start still to come, until the render that reaches its host time.
+        var pendingStart: PendingStart?
+    }
+
+    private struct PendingStart {
+        var samplePosition: Int64
+        var hostTime: UInt64
+        /// Clicks already playing run on until the start; otherwise it is silent until then.
+        var isPlayingUntilStart: Bool
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -131,23 +138,29 @@ public final class Metronome: Sendable {
             // Snapshot all mutable state and advance the sample counter in a single lock
             // acquisition, so the lock is not held during the per-frame loop below and a `play`
             // landing mid-render is never overwritten by this render's advance.
-            let (bpm, beatsPerBar, subdivisions, isMuted, isPlaying, samplePosition, startFrame): (Double, Int, Int, Bool, Bool, Int64, Int64) = state.withLock { state in
-                // A start at a host time: silent until it, or advanced by the frames it has missed.
+            //
+            // Frames before `startFrame` run on from `earlierPosition`, or are silent when it is nil.
+            let (bpm, beatsPerBar, subdivisions, isMuted, isPlaying, samplePosition, startFrame, earlierPosition): (Double, Int, Int, Bool, Bool, Int64, Int64, Int64?) = state.withLock { state in
                 var startFrame: Int64 = 0
-                if state.isPlaying, let startHostTime = state.startHostTime {
-                    let ticks = startHostTime >= hostTime ? Double(startHostTime - hostTime) : -Double(hostTime - startHostTime)
-                    let offset = isHostTimeValid ?Int64((ticks * framesPerHostTick).rounded()) : 0
+                var earlierPosition: Int64?
 
-                    if offset >= Int64(frameCount) {
-                        startFrame = Int64(frameCount)
-                    } else {
-                        state.startHostTime = nil
-                        startFrame = max(0, offset)
-                        state.samplePosition -= min(0, offset)
+                // A start at a host time: still ahead, or advanced by the frames it has missed.
+                if state.isPlaying, let start = state.pendingStart {
+                    let ticks = start.hostTime >= hostTime ? Double(start.hostTime - hostTime) : -Double(hostTime - start.hostTime)
+                    let offset = isHostTimeValid ? Int64((ticks * framesPerHostTick).rounded()) : 0
+
+                    startFrame = min(max(0, offset), Int64(frameCount))
+                    earlierPosition = start.isPlayingUntilStart ? state.samplePosition : nil
+
+                    if offset < Int64(frameCount) {
+                        state.pendingStart = nil
+                        state.samplePosition = start.samplePosition - min(0, offset)
+                    } else if state.bpm > 0 {
+                        state.samplePosition += Int64(frameCount)
                     }
                 }
 
-                let snapshot = (state.bpm, state.beatsPerBar, state.subdivisions, state.isMuted, state.isPlaying, state.samplePosition, startFrame)
+                let snapshot = (state.bpm, state.beatsPerBar, state.subdivisions, state.isMuted, state.isPlaying, state.samplePosition, startFrame, earlierPosition)
                 if state.isPlaying, state.bpm > 0 {
                     state.samplePosition += Int64(frameCount) - startFrame
                 }
@@ -160,7 +173,7 @@ public final class Metronome: Sendable {
             // uninitialized memory, so we must write zeros explicitly;
             // setting isSilence alone is only a hint and doesn't guarantee
             // the engine will clear the buffers for us.
-            guard isPlaying, bpm > 0, startFrame < Int64(frameCount) else {
+            guard isPlaying, bpm > 0, startFrame < Int64(frameCount) || earlierPosition != nil else {
                 for buffer in ablPointer {
                     if let data = buffer.mData {
                         memset(data, 0, Int(buffer.mDataByteSize))
@@ -199,12 +212,16 @@ public final class Metronome: Sendable {
             // out which click we're in and how far into that click's sample data
             // we are, then write the corresponding sample (or silence if past
             // the end of the click waveform).
-            for frame in 0 ..< Int(startFrame) {
-                ch0Ptr[frame] = 0
-            }
-
-            for frame in Int(startFrame) ..< Int(frameCount) {
-                let pos = samplePosition + Int64(frame) - startFrame
+            for frame in 0 ..< Int(frameCount) {
+                let pos: Int64
+                if frame >= Int(startFrame) {
+                    pos = samplePosition + Int64(frame) - startFrame
+                } else if let earlierPosition {
+                    pos = earlierPosition + Int64(frame)
+                } else {
+                    ch0Ptr[frame] = 0
+                    continue
+                }
 
                 // Which click number we're on (monotonically increasing).
                 let clickIndex = Int(Double(pos) / samplesPerClick)
@@ -250,7 +267,7 @@ public final class Metronome: Sendable {
     public func play() {
         state.withLock { state in
             state.samplePosition = 0
-            state.startHostTime = nil
+            state.pendingStart = nil
             state.isPlaying = true
         }
     }
@@ -259,7 +276,7 @@ public final class Metronome: Sendable {
     public func play(time: TimeInterval) {
         state.withLock { state in
             state.samplePosition = Int64(time * sampleRate)
-            state.startHostTime = nil
+            state.pendingStart = nil
             state.isPlaying = true
         }
     }
@@ -271,8 +288,8 @@ public final class Metronome: Sendable {
         play(fromBeat: beatOffset, startHostTime: nil)
     }
 
-    /// As ``play(fromBeat:)``, with the beat heard at `hostTime`: silent until then, or joined on
-    /// its grid when that time has already passed.
+    /// As ``play(fromBeat:)``, with the beat heard at `hostTime`, or joined on its grid when that
+    /// time has already passed. Until then a playing metronome runs on, and a stopped one is silent.
     public func play(fromBeat beatOffset: Double, atHostTime hostTime: UInt64) {
         play(fromBeat: beatOffset, startHostTime: hostTime)
     }
@@ -280,8 +297,18 @@ public final class Metronome: Sendable {
     private func play(fromBeat beatOffset: Double, startHostTime: UInt64?) {
         state.withLock { state in
             let samplesPerBeat = sampleRate * 60.0 / state.bpm
-            state.samplePosition = Int64(beatOffset * samplesPerBeat)
-            state.startHostTime = startHostTime
+            let samplePosition = Int64(beatOffset * samplesPerBeat)
+
+            if let startHostTime {
+                // A start replacing one not yet reached keeps what was heard before it.
+                let isHeard = state.isPlaying && state.pendingStart?.isPlayingUntilStart != false
+                state.pendingStart = PendingStart(
+                    samplePosition: samplePosition, hostTime: startHostTime, isPlayingUntilStart: isHeard
+                )
+            } else {
+                state.samplePosition = samplePosition
+                state.pendingStart = nil
+            }
             state.isPlaying = true
         }
     }
@@ -290,6 +317,7 @@ public final class Metronome: Sendable {
     public func stop() {
         state.withLock { state in
             state.isPlaying = false
+            state.pendingStart = nil
         }
     }
 
