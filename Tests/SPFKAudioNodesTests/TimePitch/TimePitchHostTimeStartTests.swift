@@ -42,6 +42,72 @@ final class TimePitchHostTimeStartTests: TestCaseModel {
         try await measure(rate: rate, held: true, bypassed: bypassed, overload: true)
     }
 
+    /// The hold and the player's start both asked for while a render cycle is under way, which the
+    /// node pulls at the rate, having begun before the hold.
+    @Test(arguments: [0.5, 2] as [Double])
+    func aStartAskedForDuringARenderCycleLandsAtItsTime(rate: Double) async throws {
+        let engine = AVAudioEngine()
+        let sampleRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2))
+        let player = AVAudioPlayerNode()
+        let mixer = AVAudioMixerNode()
+        let timePitch = try await TimePitch()
+        timePitch.rate = AUValue(rate)
+
+        for node in [player, mixer, timePitch.avAudioNode] { engine.attach(node) }
+        engine.connect(player, to: mixer, format: format)
+        engine.connect(mixer, to: timePitch.avAudioNode, format: format)
+        engine.connect(timePitch.avAudioNode, to: engine.mainMixerNode, format: format)
+        engine.mainMixerNode.outputVolume = 0
+
+        let onset = Locked<UInt64?>(nil)
+        timePitch.avAudioNode.installTap(onBus: 0, bufferSize: 512, format: format) { buffer, time in
+            guard let data = buffer.floatChannelData?[0],
+                  let frame = (0 ..< Int(buffer.frameLength)).first(where: { abs(data[$0]) > 0.3 }) else { return }
+            let hostTime = time.hostTime + AVAudioTime.hostTime(forSeconds: Double(frame) / sampleRate)
+            onset.withLock { $0 = $0 ?? hostTime }
+        }
+
+        // Holds one cycle for 4 ms inside the node's pull, before the player is reached.
+        let gate = OSAllocatedUnfairLock(initialState: (isArmed: false, isInside: false))
+        let token = mixer.auAudioUnit.token { flags, _, _, _ in
+            guard flags.contains(.unitRenderAction_PreRender) else { return }
+            let holds = gate.withLock { state in
+                guard state.isArmed else { return false }
+                state = (isArmed: false, isInside: true)
+                return true
+            }
+            if holds { usleep(4000) }
+        }
+
+        try engine.start()
+        defer {
+            mixer.auAudioUnit.removeRenderObserver(token)
+            timePitch.avAudioNode.removeTap(onBus: 0)
+            engine.stop()
+        }
+        try await Task.sleep(for: .milliseconds(150))
+
+        let click = Int(sampleRate / 10)
+        let input = try TimePitchRig.makeClicks(frames: 3 * click, every: 3 * click, first: click, sampleRate: sampleRate)
+        player.enqueue(input)
+
+        let latency = AVAudioTime.hostTime(forSeconds: timePitch.latency(atRate: rate))
+        gate.withLock { $0.isArmed = true }
+        let deadline = ContinuousClock.now + .seconds(1)
+        while !gate.withLock({ $0.isInside }), ContinuousClock.now < deadline { usleep(20) }
+        try #require(gate.withLock { $0.isInside })
+
+        let release = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.08)
+        timePitch.holdStart(untilHostTime: release)
+        player.play(at: AVAudioTime(hostTime: release))
+
+        try await waitUntil("the click is heard") { onset.value != nil }
+        let heard = AVAudioTime.seconds(forHostTime: try #require(onset.value))
+        let expected = AVAudioTime.seconds(forHostTime: release + latency) + Double(click) / sampleRate / rate
+        #expect(abs(heard - expected) * 1000 < 0.2)
+    }
+
     private func measure(rate: Double, held: Bool, bypassed: Bool, overload: Bool = false, inPath: Bool = true) async throws {
         let engine = AVAudioEngine()
         let sampleRate = engine.outputNode.outputFormat(forBus: 0).sampleRate

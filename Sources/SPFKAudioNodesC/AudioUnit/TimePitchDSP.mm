@@ -149,6 +149,21 @@ void TimePitchDSP::reset() {
 
 // MARK: - Render
 
+namespace {
+
+/// Marks a render cycle under way, before the cycle reads the hold.
+struct CycleScope {
+    std::atomic<uint64_t> &sequence;
+
+    explicit CycleScope(std::atomic<uint64_t> &sequence) : sequence(sequence) {
+        sequence.fetch_add(1, std::memory_order_seq_cst);
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+    }
+    ~CycleScope() { sequence.fetch_add(1, std::memory_order_release); }
+};
+
+} // namespace
+
 AUAudioUnitStatus TimePitchDSP::pull(const AudioTimeStamp *timestamp, AUAudioFrameCount frames,
                                      AURenderPullInputBlock __unsafe_unretained pullInputBlock) {
     for (AUAudioFrameCount done = 0; done < frames;) {
@@ -202,6 +217,8 @@ AUAudioUnitStatus TimePitchDSP::render(AudioUnitRenderActionFlags *actionFlags, 
                                        AUAudioFrameCount frameCount, AudioBufferList *outputData,
                                        const AURenderEvent *events,
                                        AURenderPullInputBlock __unsafe_unretained pullInputBlock) {
+    const CycleScope cycle(cycleSequence);
+
     if (!pullInputBlock) return kAudioUnitErr_NoConnection;
     if (frameCount > maximumFrames) return kAudioUnitErr_TooManyFramesToProcess;
     if (outputData->mNumberBuffers != UInt32(channelCount)) return kAudioUnitErr_FormatNotSupported;

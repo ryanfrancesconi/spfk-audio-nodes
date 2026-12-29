@@ -2,6 +2,7 @@
 
 #include "TimePitchDSP.hpp"
 #include <cmath>
+#include <unistd.h>
 
 double timePitchDSPHoldStartUntilSampleTime(DSPRef pDSP, double sampleTime) {
     return static_cast<TimePitchDSP *>(pDSP)->holdStartUntilSampleTime(sampleTime);
@@ -27,7 +28,26 @@ double TimePitchDSP::holdStartUntilSampleTime(double sampleTime) {
     return publishedInputTime.load(std::memory_order_relaxed) + (start - outputTime);
 }
 
-void TimePitchDSP::holdStartUntilHostTime(uint64_t hostTime) { hold(HoldHost, 0, hostTime); }
+// A player started inside a cycle that began before the hold binds its host time to an upstream
+// that cycle still pulls at the rate, and starts late by the difference.
+void TimePitchDSP::holdStartUntilHostTime(uint64_t hostTime) {
+    hold(HoldHost, 0, hostTime);
+    waitForCycleUnderWay();
+}
+
+// Bounded, so that a stalled device delays a start rather than hanging its caller.
+void TimePitchDSP::waitForCycleUnderWay() const {
+    constexpr useconds_t kPollMicroseconds = 50;
+    constexpr int kMaximumPolls = 200;
+
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    const uint64_t cycle = cycleSequence.load(std::memory_order_acquire);
+    if (!(cycle & 1)) return;
+
+    for (int i = 0; i < kMaximumPolls && cycleSequence.load(std::memory_order_acquire) == cycle; ++i) {
+        usleep(kPollMicroseconds);
+    }
+}
 
 std::optional<AUAudioFrameCount> TimePitchDSP::framesHeld(const AudioTimeStamp *timestamp, AUAudioFrameCount frameCount) {
     const uint64_t sequence = holdSequence.load(std::memory_order_acquire);

@@ -125,7 +125,7 @@ public class TimePitch: AudioEngineNodeAU, TypeDescribable {
     }
 
     /// As ``holdStart(untilSampleTime:)``, at a host time. A player feeding the node is started at
-    /// the same host time, after this call.
+    /// the same host time, after this call, which waits out a render cycle already under way.
     public func holdStart(untilHostTime hostTime: UInt64) {
         guard let dsp else { return }
         timePitchDSPHoldStartUntilHostTime(dsp, hostTime)

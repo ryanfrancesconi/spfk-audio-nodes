@@ -113,12 +113,12 @@ extension TimePitchRig {
     }
 
     /// Single-sample clicks of 1 at `first + k · every` on both channels.
-    static func makeClicks(frames: Int, every: Int, first: Int) throws -> AVAudioPCMBuffer {
+    static func makeClicks(frames: Int, every: Int, first: Int, sampleRate: Double = sampleRate) throws -> AVAudioPCMBuffer {
         var samples = [Float](repeating: 0, count: frames)
         for frame in stride(from: first, to: frames, by: every) {
             samples[frame] = 1
         }
-        return try makeBuffer([samples, samples])
+        return try makeBuffer([samples, samples], sampleRate: sampleRate)
     }
 
     static func makeNoise(frames: Int) throws -> AVAudioPCMBuffer {

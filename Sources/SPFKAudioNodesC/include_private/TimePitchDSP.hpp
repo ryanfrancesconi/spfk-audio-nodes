@@ -34,12 +34,15 @@ struct TimePitchDSP : DSPBase {
     std::atomic<int> holdKind{HoldSample};
     std::atomic<double> holdSampleTime{0};
     std::atomic<uint64_t> holdHostTime{0};
+    /// Odd while a render cycle is under way.
+    std::atomic<uint64_t> cycleSequence{0};
     /// The upstream and output sample times at the end of the last block.
     std::atomic<double> publishedInputTime{0};
     std::atomic<double> publishedOutputTime{0};
     double hostTicksPerSecond = 0;
 
     void hold(HoldKind kind, double sampleTime, uint64_t hostTime);
+    void waitForCycleUnderWay() const;
 
     /// The frames of this block before a pending start, or none without one; the start is
     /// released when it falls inside the block.
