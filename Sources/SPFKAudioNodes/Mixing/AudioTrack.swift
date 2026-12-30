@@ -7,10 +7,7 @@ import SPFKBase
 /// A track containing a mixer input, channel gain output, and an effects chain.
 ///
 /// Isolated to `@MainActor` - all access originates from `@MainActor AudioWorkspace`.
-/// Protocol conformances to `AudioUnitChainDelegate` and `AudioEngineNode` use
-/// `@preconcurrency` because those protocols aren't `@MainActor`-qualified and
-/// delegate callbacks arrive from the `AudioUnitChain` actor. `AVAudioNode`
-/// parameters crossing isolation boundaries use `nonisolated(unsafe)` bindings.
+/// Its `AudioEngineNode` conformance is too, so a cast to that protocol off the main actor fails.
 @MainActor
 public final class AudioTrack {
     /// input
@@ -43,7 +40,7 @@ public final class AudioTrack {
     }
 }
 
-extension AudioTrack: @preconcurrency AudioUnitChainDelegate {
+extension AudioTrack: AudioUnitChainDelegate {
     public func connectAndAttach(_ node1: AVAudioNode, to node2: AVAudioNode, format: AVAudioFormat?) async throws {
         try await delegate?.connectAndAttach(node1, to: node2, format: format)
     }
@@ -63,7 +60,7 @@ extension AudioTrack: @preconcurrency AudioUnitChainDelegate {
     }
 }
 
-extension AudioTrack: @preconcurrency AudioEngineNode {
+extension AudioTrack: @MainActor AudioEngineNode {
     public var inputNode: AVAudioNode? { mixer.avAudioNode }
     public var outputNode: AVAudioNode? { channelGain.avAudioNode }
 }
