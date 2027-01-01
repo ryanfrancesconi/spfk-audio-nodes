@@ -218,8 +218,8 @@ final class TimePitchHostTimeStartTests: TestCaseModel {
         )
 
         #expect(landings.count == 6)
-        #expect(abs(landings.first ?? .infinity) < 0.1)
-        // Tap host times drift from the device clock by about 15 ppm, in the control too.
+        // Tap host times wander from the device clock by up to about 0.1 ms, in the control too. A late
+        // start is off by milliseconds.
         #expect(landings.allSatisfy { abs($0) < 0.2 })
     }
 }
